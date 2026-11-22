@@ -1,5 +1,6 @@
 #include "rvx/market/market_data.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <fstream>
 #include <sstream>
@@ -132,6 +133,63 @@ std::vector<SwaptionVolQuote> load_swaption_vols_csv(const std::string& path) {
     }
     if (!header_seen || out.empty()) throw std::invalid_argument("No data rows in market data file: " + path);
     return out;
+}
+
+std::vector<SwaptionSmileQuote> load_swaption_smiles_csv(const std::string& path) {
+    std::ifstream in(path);
+    if (!in) throw std::invalid_argument("Cannot open market data file: " + path);
+    std::vector<SwaptionSmileQuote> out;
+    std::string line;
+    bool header_seen = false;
+    int line_no = 0;
+    while (std::getline(in, line)) {
+        ++line_no;
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        const auto first = line.find_first_not_of(" \t");
+        if (first == std::string::npos || line[first] == '#') continue;
+        auto cells = split_csv_line(line);
+        for (auto& c : cells) c = trim(c);
+        if (!header_seen) {
+            header_seen = true;
+            if (cells.size() < 4 || cells[0] != "expiry_years" || cells[1] != "tenor_years" ||
+                cells[2] != "strike_offset_bp" || cells[3] != "normal_vol_bp")
+                throw std::invalid_argument(path + ":" + std::to_string(line_no) +
+                                            ": header must start with expiry_years,tenor_years,strike_offset_bp,normal_vol_bp");
+            continue;
+        }
+        if (cells.size() < 4)
+            throw std::invalid_argument(path + ":" + std::to_string(line_no) + ": expected at least 4 columns.");
+        SwaptionSmileQuote q;
+        q.expiry = parse_number(cells[0], path, line_no);
+        q.tenor = parse_number(cells[1], path, line_no);
+        q.strike_offset_bp = parse_number(cells[2], path, line_no);
+        if (cells[3].empty() || cells[3] == "NA") continue; // missing quote
+        q.normal_vol_bp = parse_number(cells[3], path, line_no);
+        out.push_back(q);
+    }
+    if (!header_seen || out.empty()) throw std::invalid_argument("No data rows in market data file: " + path);
+    return out;
+}
+
+std::vector<SwaptionSmile> group_swaption_smiles(const std::vector<SwaptionSmileQuote>& quotes) {
+    std::vector<SwaptionSmileQuote> sorted = quotes;
+    std::stable_sort(sorted.begin(), sorted.end(), [](const SwaptionSmileQuote& a, const SwaptionSmileQuote& b) {
+        if (a.expiry != b.expiry) return a.expiry < b.expiry;
+        if (a.tenor != b.tenor) return a.tenor < b.tenor;
+        return a.strike_offset_bp < b.strike_offset_bp;
+    });
+    std::vector<SwaptionSmile> cells;
+    for (const auto& q : sorted) {
+        if (cells.empty() || cells.back().expiry != q.expiry || cells.back().tenor != q.tenor) {
+            cells.push_back({q.expiry, q.tenor, {}, {}});
+        } else if (cells.back().strike_offset_bp.back() == q.strike_offset_bp) {
+            throw std::invalid_argument("group_swaption_smiles: repeated strike offset " + std::to_string(q.strike_offset_bp) +
+                                        " bp in the " + std::to_string(q.expiry) + "y x " + std::to_string(q.tenor) + "y cell.");
+        }
+        cells.back().strike_offset_bp.push_back(q.strike_offset_bp);
+        cells.back().normal_vol_bp.push_back(q.normal_vol_bp);
+    }
+    return cells;
 }
 
 } // namespace rvx::market
