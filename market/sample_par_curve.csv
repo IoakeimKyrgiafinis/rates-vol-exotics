@@ -1,0 +1,17 @@
+# SYNTHETIC sample US-Treasury-style par yield curve (not real market data).
+# Shape: mildly humped short end, dip at 2y, rising to a peak at 20y, slightly lower at 30y.
+# Tenors < 1y are bill (money-market, simple-compounded) yields; >= 1y are semi-annual par yields.
+tenor_years,par_yield
+0.0833333333333333,0.0440
+0.1666666666666667,0.0443
+0.25,0.0446
+0.3333333333333333,0.0447
+0.5,0.0443
+1,0.0430
+2,0.0422
+3,0.0425
+5,0.0436
+7,0.0449
+10,0.0461
+20,0.0480
+30,0.0474

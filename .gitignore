@@ -1,0 +1,7 @@
+build/
+*.pyd
+__pycache__/
+.vscode/
+.idea/
+data/
+*.tmp

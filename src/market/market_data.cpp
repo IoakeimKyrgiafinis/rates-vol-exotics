@@ -1,0 +1,137 @@
+#include "rvx/market/market_data.hpp"
+
+#include <cmath>
+#include <fstream>
+#include <sstream>
+#include <stdexcept>
+
+namespace rvx::market {
+
+namespace {
+
+std::vector<std::vector<double>> read_numeric_csv(const std::string& path, std::size_t n_cols) {
+    std::ifstream in(path);
+    if (!in) throw std::invalid_argument("Cannot open market data file: " + path);
+    std::vector<std::vector<double>> rows;
+    std::string line;
+    bool header_seen = false;
+    int line_no = 0;
+    while (std::getline(in, line)) {
+        ++line_no;
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        const auto first = line.find_first_not_of(" \t");
+        if (first == std::string::npos || line[first] == '#') continue;
+        if (!header_seen) {
+            header_seen = true;
+            continue;
+        }
+        std::vector<double> row;
+        std::stringstream ss(line);
+        std::string cell;
+        while (std::getline(ss, cell, ',')) {
+            try {
+                std::size_t pos = 0;
+                row.push_back(std::stod(cell, &pos));
+                if (cell.find_first_not_of(" \t", pos) != std::string::npos) throw std::invalid_argument("trailing");
+            } catch (const std::exception&) {
+                throw std::invalid_argument(path + ":" + std::to_string(line_no) + ": not a number: '" + cell + "'");
+            }
+        }
+        if (row.size() != n_cols)
+            throw std::invalid_argument(path + ":" + std::to_string(line_no) + ": expected " +
+                                        std::to_string(n_cols) + " columns.");
+        rows.push_back(std::move(row));
+    }
+    if (rows.empty()) throw std::invalid_argument("No data rows in market data file: " + path);
+    return rows;
+}
+
+} // namespace
+
+ParCurveQuotes load_par_curve_csv(const std::string& path) {
+    ParCurveQuotes q;
+    for (const auto& r : read_numeric_csv(path, 2)) {
+        q.tenors.push_back(r[0]);
+        q.par_yields.push_back(r[1]);
+    }
+    return q;
+}
+
+namespace {
+
+std::vector<std::string> split_csv_line(const std::string& line) {
+    std::vector<std::string> cells;
+    std::size_t start = 0;
+    while (true) {
+        const auto comma = line.find(',', start);
+        cells.push_back(line.substr(start, comma == std::string::npos ? std::string::npos : comma - start));
+        if (comma == std::string::npos) break;
+        start = comma + 1;
+    }
+    return cells;
+}
+
+std::string trim(const std::string& s) {
+    const auto a = s.find_first_not_of(" \t");
+    if (a == std::string::npos) return "";
+    return s.substr(a, s.find_last_not_of(" \t") - a + 1);
+}
+
+double parse_number(const std::string& cell, const std::string& path, int line_no) {
+    try {
+        std::size_t pos = 0;
+        const double v = std::stod(cell, &pos);
+        if (cell.find_first_not_of(" \t", pos) != std::string::npos) throw std::invalid_argument("trailing");
+        return v;
+    } catch (const std::exception&) {
+        throw std::invalid_argument(path + ":" + std::to_string(line_no) + ": not a number: '" + cell + "'");
+    }
+}
+
+} // namespace
+
+std::vector<SwaptionVolQuote> load_swaption_vols_csv(const std::string& path) {
+    std::ifstream in(path);
+    if (!in) throw std::invalid_argument("Cannot open market data file: " + path);
+    std::vector<SwaptionVolQuote> out;
+    std::string line;
+    bool header_seen = false;
+    bool has_count = false;
+    int line_no = 0;
+    while (std::getline(in, line)) {
+        ++line_no;
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        const auto first = line.find_first_not_of(" \t");
+        if (first == std::string::npos || line[first] == '#') continue;
+        auto cells = split_csv_line(line);
+        for (auto& c : cells) c = trim(c);
+        if (!header_seen) {
+            header_seen = true;
+            if (cells.size() < 3 || cells[0] != "expiry_years" || cells[1] != "tenor_years" ||
+                cells[2] != "normal_vol_bp")
+                throw std::invalid_argument(path + ":" + std::to_string(line_no) +
+                                            ": header must start with expiry_years,tenor_years,normal_vol_bp");
+            has_count = cells.size() >= 4 && cells[3] == "count";
+            continue;
+        }
+        if (cells.size() < 3)
+            throw std::invalid_argument(path + ":" + std::to_string(line_no) + ": expected at least 3 columns.");
+        SwaptionVolQuote q;
+        q.expiry = parse_number(cells[0], path, line_no);
+        q.tenor = parse_number(cells[1], path, line_no);
+        if (cells[2].empty() || cells[2] == "NA") continue; // missing grid cell
+        q.normal_vol_bp = parse_number(cells[2], path, line_no);
+        if (has_count && cells.size() >= 4 && !cells[3].empty()) {
+            const double c = parse_number(cells[3], path, line_no);
+            if (c < 0.0 || c != std::floor(c))
+                throw std::invalid_argument(path + ":" + std::to_string(line_no) + ": count must be a non-negative integer: '" +
+                                            cells[3] + "'");
+            q.count = static_cast<int>(c);
+        }
+        out.push_back(q);
+    }
+    if (!header_seen || out.empty()) throw std::invalid_argument("No data rows in market data file: " + path);
+    return out;
+}
+
+} // namespace rvx::market
