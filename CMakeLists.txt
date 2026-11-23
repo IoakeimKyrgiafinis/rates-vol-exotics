@@ -30,6 +30,12 @@ add_library(rvx STATIC
   src/vol/sabr_cube.cpp
   src/vol/sabr_density.cpp
   src/calib/sabr_calibrator.cpp
+  src/trade/swaption.cpp
+  src/model/lgm.cpp
+  src/model/lgm_swaption.cpp
+  src/model/lgm_bermudan.cpp
+  src/calib/lgm_calibrator.cpp
+  src/mc/lgm_simulator.cpp
 )
 target_include_directories(rvx PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(rvx PUBLIC Eigen3::Eigen)
@@ -61,6 +67,11 @@ if(RVX_BUILD_TESTS)
     tests/test_calib_sabr.cpp
     tests/test_vol_cube.cpp
     tests/test_vol_density.cpp
+    tests/test_trade_swaption.cpp
+    tests/test_model_lgm.cpp
+    tests/test_model_lgm_bermudan.cpp
+    tests/test_calib_lgm.cpp
+    tests/test_mc_lgm.cpp
   )
   target_link_libraries(rvx_tests PRIVATE rvx GTest::gtest_main)
   target_compile_definitions(rvx_tests PRIVATE RVX_MARKET_DIR="${CMAKE_CURRENT_SOURCE_DIR}/market"
@@ -81,8 +92,9 @@ if(RVX_BUILD_PYTHON)
   endif()
 endif()
 
-# Phase 1 benchmark: 24-cell SABR calibration budget (< 50 ms) and per-call formula costs.
-add_executable(rvx_bench bench/bench_phase1.cpp)
+# Phase 1 + 2 benchmarks: 24-cell SABR calibration (< 50 ms) and per-call formula costs; LGM calibration (< 2 ms), grid Bermudan (< 5 ms) and
+# 10,000 x 40 simulation (< 10 ms) budgets. bench_main.cpp runs bench_phase1 / bench_phase2 in order.
+add_executable(rvx_bench bench/bench_main.cpp bench/bench_phase1.cpp bench/bench_phase2.cpp)
 target_link_libraries(rvx_bench PRIVATE rvx)
 target_compile_definitions(rvx_bench PRIVATE RVX_MARKET_DIR="${CMAKE_CURRENT_SOURCE_DIR}/market")
 
@@ -92,3 +104,10 @@ add_executable(rvx_sabr_demo examples/sabr_demo.cpp)
 target_link_libraries(rvx_sabr_demo PRIVATE rvx)
 target_compile_definitions(rvx_sabr_demo PRIVATE RVX_MARKET_DIR="${CMAKE_CURRENT_SOURCE_DIR}/market"
                                                  RVX_RESULTS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/results")
+
+# Phase 2 demo: SABR cube -> 1-factor LGM calibrated on the co-terminal strip -> grid Bermudan prices for 10nc1 / 10nc2 / 10nc5 / 20nc5,
+# StrikeMatched vs Atm calibration, kappa scan; writes results/lgm_bermudans.csv, lgm_kappa_scan.csv and lgm_boundary.csv.
+add_executable(rvx_lgm_demo examples/lgm_demo.cpp)
+target_link_libraries(rvx_lgm_demo PRIVATE rvx)
+target_compile_definitions(rvx_lgm_demo PRIVATE RVX_MARKET_DIR="${CMAKE_CURRENT_SOURCE_DIR}/market"
+                                                RVX_RESULTS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/results")

@@ -1,7 +1,7 @@
 // Phase 1 performance checks against the spec budgets:
 //   - calibration of the 24-cell SABR cube (24 smiles x 9 strikes, AtmExact, 4 built-in starts each) < 50 ms
 // plus per-call costs of the SABR formulas (informational): sabr_normal_vol (beta = 0 and beta = 0.5), sabr_atm_alpha.
-// Exit code 1 when the calibration budget is missed.
+// Exit code 1 when the calibration budget is missed (run_bench_phase1 is called from bench/bench_main.cpp).
 #include "rvx/calib/sabr_calibrator.hpp"
 #include "rvx/curve/discount_curve.hpp"
 #include "rvx/market/market_data.hpp"
@@ -30,7 +30,7 @@ static double ns_per_call(F&& f, long n) {
     return 1e9 * secs(t0, t1) / static_cast<double>(n);
 }
 
-int main() {
+int run_bench_phase1() {
     const auto pq = market::load_par_curve_csv(RVX_MARKET_DIR "/sample_par_curve.csv");
     const auto curve = curve::bootstrap_par_curve(pq.tenors, pq.par_yields);
     const auto smiles = market::group_swaption_smiles(market::load_swaption_smiles_csv(RVX_MARKET_DIR "/sample_swaption_smiles.csv"));

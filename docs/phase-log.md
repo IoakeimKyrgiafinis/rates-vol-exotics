@@ -46,3 +46,45 @@ reproducibility all confirmed):
 **Orchestrator check:** build clean, 68/68 tests (0.8 s on 16 threads, ~11 s single-thread),
 bench 24-cell calibration 0.8-1.0 ms (budget 50 ms); demo 24/24 Converged, RMSE 0.207-0.325 bp,
 ATM error 0, no density violations on the fixture.
+
+## Phase 2: 1-factor LGM, co-terminal calibration, Bermudan grid, path interface (2026-11-23)
+
+Agents: Sonnet implementer (one DECISION NEEDED round), Sonnet reviewer (interrupted once by a usage
+limit and resumed). No fix-run agent: the only Medium was a ~10-line root-finder guard, fixed and
+regression-tested directly by the orchestrator.
+
+**Implementer:** `FixedLeg` / European / Bermudan swaption trades, LGM model (H with kappa -> 0
+series, piecewise-linear zeta, numeraire, ZCB, `LgmZcbCoeffs`), Jamshidian closed form with
+safeguarded root, strip calibrator (`StrikeMatched` / `Atm`, Exact / Floored), grid Bermudan
+(cubic spline, "KinkSplit" composite Gauss-Legendre cut at the exercise crossing, boundary output),
+`RatePaths` interface + exact LGM simulator (pseudo / Sobol + bridge, antithetics, replicates,
+thread-count independent), demo, bench, bindings.
+
+**Decisions:** (1) Hull-White equivalence for swaptions checked against the Project 21 G2++ oracle at
+5e-7 relative for |dK| >= 40 bp: the oracle's z-integral (src/model/g2pp.cpp:352) has a ~1e-9
+absolute floor as eta -> 0 (2e-4 relative ATM); ZCB equivalence holds to 1e-16 with the test-side
+state shift s(t) = -sigma^2 H(t)(e^{kappa t} - 1)/(2 kappa). (2) KinkSplit is the default
+quadrature: Gauss-Hermite converges like 1/n at the max() kink (1.4e-6 change per doubling). Spec
+corrections accepted: g(x) is not monotone (single sign change), FixedLeg forward with short last
+period, strike >= 0.
+
+**Review** (independent Crank-Nicolson PDE Bermudan: <= 6e-7 relative on 10nc1 / 10nc5 / 20nc5
+payer / receiver ATM +- 100 bp, kappa -0.05..0.3; Europeans vs long-double integration <= 1e-10;
+calibration repricing 1e-13; simulator within 1.4 s.e., bit-identical across threads):
+- High: none.
+- M1 `LgmSwaptionPricer::boundary` returned an unconverged root silently when h(x) is very steep
+  (kappa <= -0.02, H_n sqrt(zeta) >= 9): 20y x 30y quarterly payer, kappa -0.05, zeta 0.005 priced
+  -0.063 instead of 0.248. **Fixed**: rtsafe rule (bisect unless the Newton step halves the step
+  before last), throw if 200 iterations are exhausted; regression test against independent
+  bisection + adaptive integration (reviewer's two repros).
+- Lows (not fixed, carry forward): "default grid ~1e-9" holds for 10nc1 only (20nc5 receiver
+  ATM-100: 5.5e-7 relative); flat-zeta (Floored) segments ~1.3e-5 relative vs PDE — matters for
+  Phase 5/6 bump scenarios; README overclaims "to rounding" for the HW swaption check; calibration
+  status `Exact` never checks the residual; KinkSplit quantises n_quad to n_quad / 8 panels;
+  `RatePaths` cannot branch sub-paths (Andersen-Broadie nested simulation in Phase 4 needs a
+  model-specific path restart); no standard-error helper; strike >= 0 blocks only extreme stress
+  strikes.
+
+**Orchestrator check:** 109/109 tests, bench budgets met (calibration 0.03 ms, grid 10nc1 0.35 ms,
+simulation 10k x 40 2.8 ms), demo numbers unchanged after the fix (10nc2 ATM payer 512.7 bp,
+switch premium 137.5 bp at kappa 0.03; 489.4 -> 545.5 bp for kappa -0.02 -> 0.10).

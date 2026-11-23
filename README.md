@@ -11,7 +11,7 @@ justify?**
 |---|---|---|
 | 0 | Scaffold: CMake, GoogleTest, pybind11; numerical core copied from Project 21 (Sobol, Brownian bridge, normal, LM / Nelder-Mead, Gauss-Kronrod, discount curve + par bootstrap, Bachelier, G2++ as test oracle) renamed to `rvx` | done |
 | 1 | SABR (Hagan normal-vol expansion, any beta, shifted), ATM-exact alpha, LM calibration loop per smile, SABR cube over expiry x tenor, parameter sensitivities, Bartlett delta, density / arbitrage check, MC validation | done |
-| 2 | 1-factor LGM: H(t), zeta(t), closed-form ZCB / Jamshidian European swaption, co-terminal bootstrap calibration (strike-matched to the SABR cube), exact simulation, 1-D grid rollback Bermudan (benchmark) | planned |
+| 2 | 1-factor LGM: H(t), zeta(t), closed-form ZCB / Jamshidian European swaption, co-terminal bootstrap calibration (strike-matched to the SABR cube), exact simulation, 1-D grid rollback Bermudan (benchmark) | done |
 | 3 | 2-factor Cheyette (quasi-Gaussian) with linear local-vol skew: state x (2), y (2x2), ZCB reconstruction, Euler simulator, frozen-gradient displaced-diffusion swaption approximation, calibration of lambda(t) and skew; G2++ limit check | planned |
 | 4 | Longstaff-Schwartz Bermudan swaption engine on any path generator (LGM, Cheyette): regression basis, two-pass low-biased estimator, Andersen-Broadie dual upper bound, exercise boundary output; validated against the LGM grid | planned |
 | 5 | Risk: multi-pillar DV01 and gamma (curve bump -> recalibrate -> reprice, CRN), vega bucketing over the swaption grid, SABR alpha / rho / nu risk through the calibration chain, sticky-strike vs sticky-ATM, risk report | planned |
@@ -72,6 +72,51 @@ Headline numbers (Release, this machine):
 Notes and limits: a smile that wants nu -> 0 or |rho| -> 1 (flat, concave or perfectly linear smiles) ends at the box edge with
 `at_bound` set; LM's gradient test runs in the unconstrained parameters, so such a boundary fit can still report `Converged` (check
 `at_bound` and the RMSE). Bindings: `_rvx.sabr_normal_vol`, `_rvx.sabr_atm_alpha`, `_rvx.calibrate_smile` (dict in, dict out).
+
+## Phase 2: 1-factor LGM
+
+What is in it (`rvx::trade`, `rvx::model`, `rvx::calib`, `rvx::mc`; spec in `docs/specs/phase-2-lgm.md`):
+
+- `trade/swaption.hpp`: `FixedLeg` schedule (same convention as `vol::swap_forward_annuity`, so the cube's forward / annuity are the leg's),
+  `EuropeanSwaption`, `BermudanSwaption` (exercise dates must be fixed-leg dates of the swap), `make_bermudan_nc(end, lockout, freq, ...)`.
+- `model/lgm.hpp`: Hagan's LGM, numeraire `N(t, x) = exp(H x + H^2 zeta / 2) / D(t)`, `H = (1 - exp(-kappa t)) / kappa` (kappa any real, series near 0),
+  piecewise-linear `zeta`; closed-form bonds `P(t, T | x)`, deflated bonds, `LgmZcbCoeffs` for the simulator / grid. Hull-White equivalence documented
+  (the bank-account state differs from the LGM state by a constant shift) and checked against the G2++ oracle to rounding.
+- `model/lgm_swaption.hpp`: Jamshidian closed form (root of the concave increasing `g / a_0` by safeguarded Newton, `+-40 sd` window, exact parity),
+  implied normal vol.
+- `calib/lgm_calibrator.hpp`: co-terminal bootstrap, one Brent solve per exercise (`zeta` knots = exercise times); `StrikeMatched` (default, the cube's smile at the
+  Bermudan's strike) or `Atm`; `Floored` status where a target needs negative forward variance; also `calibrate_lgm_to_vols` / `calibrate_lgm_strip` for general strips.
+- `model/lgm_bermudan.hpp`: grid rollback (`n_x = 401`, 7 sd) with the continuation integrated against the normal density by kink-split Gauss-Legendre
+  (the exercise boundary is the crossing of two cubic splines and the quadrature is cut there); plain Gauss-Hermite is available (`LgmQuadrature::GaussHermite`).
+  Returns price, closed-form Europeans, switch premium and the exercise boundary per date (state and co-terminal swap rate).
+- `mc/path_model.hpp`, `mc/lgm_simulator.hpp`: model-agnostic `RatePaths` (`inv_numeraire(k)`, `zcb(k, maturities, out)`) and the exact LGM simulator (pseudo or Sobol +
+  Brownian bridge on the zeta clock with a random digital shift per replicate, antithetics, OpenMP over path blocks, bit-identical for any thread count).
+
+Run it:
+
+```bash
+./build/rvx_lgm_demo.exe   # writes results/lgm_bermudans.csv, lgm_kappa_scan.csv, lgm_boundary.csv
+./build/rvx_bench.exe      # Phase 1 + Phase 2 budgets
+```
+
+Headline numbers (Release, 16 threads, kappa = 0.03, price in bp of notional; strikes relative to the forward of the swap that starts at the first exercise):
+
+- **Bermudan vs best co-terminal European** (StrikeMatched): 10nc1 ATM payer 545.9 vs 398.6 (switch premium 147.3 = 37.0% of the best European, best date 3y),
+  10nc2 ATM payer 512.7 vs 375.2 (137.5, 36.7%), 10nc5 ATM payer 355.5 vs 307.3 (48.2, 15.7%), 20nc5 ATM payer 984.8 vs 698.8 (286.0, 40.9%). The premium
+  grows when the option goes out of the money (10nc1 payer at ATM + 100 bp: 50.6%) and shrinks when it is in the money (ATM - 100 bp: 22.5%).
+- **StrikeMatched minus Atm calibration** (same trade, same kappa): at the money the two calibrations differ by 0.8 - 7.2 bp of notional, but at ATM - 100 bp the
+  strike-matched model is worth 24 - 85 bp more (the fixture smile has higher normal vols at low strikes) and at ATM + 100 bp 7 - 39 bp less; the largest gap is 84.8 bp
+  (20nc5 payer ATM - 100 bp, 1516.6 vs 1431.8).
+- **kappa scan** (10nc2 ATM payer, co-terminal strip refitted for each kappa so the Europeans are unchanged at 375.2): the price rises with mean reversion,
+  489.4 (kappa = -0.02), 498.7 (0), 503.4 (0.01), 512.7 (0.03), 522.1 (0.05), 545.5 (0.10), i.e. the switch premium goes from 114.2 to 170.3 bp (30.4% to 45.4% of the best European).
+- **Accuracy**: a one-exercise Bermudan equals the European closed form to 2e-11 relative; doubling `n_x` and the quadrature nodes (401, 48) -> (802, 96) moves the 10nc1 price
+  by 1.7e-9 (cubic-spline interpolation gives about 4th order in `n_x`, the quadrature is spectral); plain Gauss-Hermite on the kinked max moves it by 1.4e-6 (O(1 / n)).
+  A two-exercise Bermudan matches an independent nested adaptive integral to better than 1e-6.
+- **Speed**: calibration of the 9-exercise 10nc1 strip 0.03 ms (budget 2 ms), grid Bermudan 0.36 ms for 10nc1 and 0.57 ms for 20nc5 (budget 5 ms), exact simulation of
+  10,000 paths x 40 dates 2.7 ms on 16 threads, 16 ms on one thread (budget 10 ms).
+
+Notes and limits: kappa is an input (no kappa calibration); strike >= 0 is required by the closed form; no notice lags or cash settlement. A step with zero forward variance
+(a `Floored` cell) lowers the grid accuracy to about 1e-6 - 1e-4 relative (documented in `lgm_bermudan.hpp`). Binding: `_rvx.lgm_bermudan(dict)`.
 
 ## Provenance
 

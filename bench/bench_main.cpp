@@ -1,0 +1,13 @@
+// rvx_bench entry point: runs the per-phase benchmarks in order and returns 1 if any budget is missed.
+#include <cstdio>
+
+int run_bench_phase1();
+int run_bench_phase2();
+
+int main() {
+    std::printf("== Phase 1: SABR ==\n");
+    const int r1 = run_bench_phase1();
+    std::printf("\n== Phase 2: LGM ==\n");
+    const int r2 = run_bench_phase2();
+    return (r1 != 0 || r2 != 0) ? 1 : 0;
+}
