@@ -12,7 +12,7 @@ justify?**
 | 0 | Scaffold: CMake, GoogleTest, pybind11; numerical core copied from Project 21 (Sobol, Brownian bridge, normal, LM / Nelder-Mead, Gauss-Kronrod, discount curve + par bootstrap, Bachelier, G2++ as test oracle) renamed to `rvx` | done |
 | 1 | SABR (Hagan normal-vol expansion, any beta, shifted), ATM-exact alpha, LM calibration loop per smile, SABR cube over expiry x tenor, parameter sensitivities, Bartlett delta, density / arbitrage check, MC validation | done |
 | 2 | 1-factor LGM: H(t), zeta(t), closed-form ZCB / Jamshidian European swaption, co-terminal bootstrap calibration (strike-matched to the SABR cube), exact simulation, 1-D grid rollback Bermudan (benchmark) | done |
-| 3 | 2-factor Cheyette (quasi-Gaussian) with linear local-vol skew: state x (2), y (2x2), ZCB reconstruction, Euler simulator, frozen-gradient displaced-diffusion swaption approximation, calibration of lambda(t) and skew; G2++ limit check | planned |
+| 3 | 2-factor Cheyette (quasi-Gaussian) with linear local-vol skew: state x (2), y (2x2), ZCB reconstruction, Euler simulator, frozen-gradient displaced-diffusion swaption approximation, calibration of lambda(t) and skew; G2++ limit check | done |
 | 4 | Longstaff-Schwartz Bermudan swaption engine on any path generator (LGM, Cheyette): regression basis, two-pass low-biased estimator, Andersen-Broadie dual upper bound, exercise boundary output; validated against the LGM grid | planned |
 | 5 | Risk: multi-pillar DV01 and gamma (curve bump -> recalibrate -> reprice, CRN), vega bucketing over the swaption grid, SABR alpha / rho / nu risk through the calibration chain, sticky-strike vs sticky-ATM, risk report | planned |
 | 6 | Model uncertainty: book valued under SABR-normal, LGM (ATM- and strike-calibrated), Cheyette 2F (parameter grid); divergence per trade, reserve sizing, vega-normalised desk limits, stress tests, markdown + SVG report | planned |
@@ -117,6 +117,64 @@ Headline numbers (Release, 16 threads, kappa = 0.03, price in bp of notional; st
 
 Notes and limits: kappa is an input (no kappa calibration); strike >= 0 is required by the closed form; no notice lags or cash settlement. A step with zero forward variance
 (a `Floored` cell) lowers the grid accuracy to about 1e-6 - 1e-4 relative (documented in `lgm_bermudan.hpp`). Binding: `_rvx.lgm_bermudan(dict)`.
+
+## Phase 3: 2-factor Cheyette
+
+What is in it (`rvx::model`, `rvx::mc`, `rvx::calib`; spec in `docs/specs/phase-3-cheyette.md`):
+
+- `model/cheyette.hpp`: 2-factor quasi-Gaussian model (Andersen & Piterbarg ch. 13), bank-account numeraire, state `x` (2) and `y` (2x2), bond formula
+  `P(t, T | x, y)`, local vol `sigma_r = phi(x_1 + x_2) diag(lambda(t) (1, c)) Cchol` with `phi = max(1 + b (x_1 + x_2), phi_min)`; `lambda` piecewise constant,
+  `b` the skew (`b = 0` is the Gaussian model = G2++ with constant lambda, checked against the G2++ oracle). `y_bar(t)` (the y of the `phi = 1` model) in closed form.
+- `mc/cheyette_simulator.hpp`: Euler simulator implementing `RatePaths` (exact update of `y` for frozen vol, trapezoid numeraire), pseudo or Sobol + Brownian bridge
+  with a random digital shift per replicate, antithetics, OpenMP over path blocks, bit-identical for any thread count; reports the phi-floor hit count.
+- `model/cheyette_swaption.hpp`: approximate European swaption (frozen gradient of the swap rate, Markovian projection of the skew, annuity-measure centring,
+  Piterbarg skew averaging, priced as a displaced diffusion with total variance `V` and constant skew `b_bar`), a few microseconds per swaption.
+- `calib/cheyette_calibrator.hpp`: strip calibration with the approximate formula. Fixed desk inputs `kappa = (0.03, 0.60)`, `rho = -0.6`, `c = 0.8`, `phi_min = 0.05`;
+  calibrated `lambda_k` on the co-terminal expiries (knots = expiries) and the scalar `b`. Inner: sequential exact ATM bootstrap of `lambda_k` (the approximate price
+  increases with `lambda_k` except for large positive b x lambda^2 x T: Newton-like step, secant bracket, Brent to 1e-12 relative price); an expiry whose target is below what the earlier segments already carry
+  (or above `lambda_max`) is flagged `NoRoot`. Outer: `b` by a coarse scan on [-20, 40] then Brent, minimising the squared vol error over the strip and the offsets
+  -200 / -100 / +100 / +200 bp (the OTM side of the formula, ATM errors added so a failed bootstrap cannot hide); `at_bound` flag; `FixedSkew` mode (e.g. `b = 0`) skips
+  the outer loop. Status `Converged` / `Stalled` (some expiry `NoRoot`) / `MaxIter`. `calibrate_cheyette` (Bermudan strip), `calibrate_cheyette_strip` (cube targets),
+  `calibrate_cheyette_to_vols` (any targets, used by the synthetic round trip).
+
+Run it:
+
+```bash
+./build/rvx_cheyette_demo.exe   # writes results/cheyette_fit.csv, cheyette_smile_check.csv, cheyette_param_scan.csv (about 1.5 s)
+./build/rvx_bench.exe           # Phase 1 + 2 + 3 budgets
+```
+
+Headline numbers (Release, 16 threads; SABR-cube fixture, strips of 10nc1 / 10nc2 / 20nc5, annual; vols in bp):
+
+- **Fit (kappa = 0.03 / 0.60, rho = -0.6, c = 0.8)**: every ATM co-terminal vol is repriced exactly (max error 5e-11 bp). The skew comes out at **b = -9.63 (10nc1), -9.87 (10nc2),
+  -10.14 (20nc5)** (vol falls as rates rise, as the fixture's smile has higher vols on the low-strike side), all `Converged`, none at a bound, and it is the global minimum on a grid of 1 over
+  [-20, 40]. Fit RMSE across the four offsets: **6.45 / 5.76 / 4.29 bp** against 9.32 / 9.03 / 8.58 bp for the Gaussian `b = 0` model. Residuals (model minus cube) are
+  -12.6 to -6.1 bp at -200, -4.0 to -2.1 at -100, -4.2 to -0.8 at +100 and -15.6 to -5.3 at +200 (10nc1, largest at the 1y expiry, shrinking with expiry).
+- **Approximate formula vs the same model's Monte Carlo** (Sobol, 8 x 2^14 paths, 24 steps / year, calibrated models, every cell in `results/cheyette_smile_check.csv`): worst
+  |approx - MC| is **0.61 / 0.58 / 0.88 bp** for |offset| <= 100 bp (10nc1 / 10nc2 / 20nc5) and 1.51 / 1.29 / 1.67 bp at +-200 bp (the gap is odd in the offset: the formula is a little
+  too steep, +1.4 at -200, -1.5 at +200). The calibrated lambdas here (100 - 160 bp, ATM vols 89 - 103 bp) are larger than the test fixtures' (65 - 80 bp), which is why the +-200 bp gap is above the
+  ~1.0 bp measured in `tests/test_mc_cheyette.cpp` (b in -10..25, expiries 1 - 10y, tenors 5 / 10). Against the G2++ closed form at `b = 0`: 0.58 bp at +-100, 1.02 bp at +-200.
+- **How the models differ on the wings** (mean over the 10nc1 expiries, model minus SABR cube, bp):
+
+  | offset | -200 | -100 | +100 | +200 |
+  |---|---|---|---|---|
+  | SABR cube minus its ATM vol | +16.6 | +7.0 | -2.6 | -0.3 |
+  | LGM (kappa 0.03, ATM-calibrated) | -17.7 | -7.6 | +3.1 | +1.4 |
+  | Cheyette MC | -9.5 | -3.4 | -1.1 | -7.2 |
+
+  The 1-factor LGM is Gaussian: its normal vol is flat in strike (up to the small curve-induced slope), so it misses the whole left wing and sits above the cube on the right. The Cheyette skew
+  `b = -10` recovers about half of the left wing but, being a single monotone slope, steepens the right wing too (-7.2 at +200, where the SABR smile is flat): a local-vol skew cannot
+  produce the curvature of a SABR smile (that needs stochastic vol, out of scope). RMS error over the four offsets (strip average): LGM 9.4 - 10.0 bp, Cheyette 4.3 - 6.5 bp (35 - 54 % lower).
+- **rho / kappa2 scan** (`results/cheyette_param_scan.csv`, rho in {-0.9, -0.6, -0.3}, kappa2 in {0.3, 0.6, 1.0}): b moves between -7.9 and -12.4 (more negative for stronger
+  anti-correlation) but the fit RMSE hardly changes (10nc1 6.43 - 6.51, 10nc2 5.76 - 5.79, 20nc5 4.29 - 4.31 bp): b absorbs the choice of rho / kappa2, so the smile fit does not pin them down.
+- **Speed**: calibration of the 9-expiry 10nc1 strip 7.0 ms with the outer loop (budget 50 ms; 0.24 ms for the `FixedSkew` bootstrap alone, 16.5 ms for the 15-expiry 20nc5), approximate swaption
+  5.7 us for 10y10y and 2.8 us for 1y5y including one implied vol (budget 20 us), simulation of 10,000 paths to 10y at 24 steps / year 22.6 ms on 16 threads (Sobol; 237 ms on one thread; budget 100 ms).
+- **Tests**: 140 tests in total, 2.6 s on all threads and 25.8 s single-threaded. The calibrator tests use the approximate formula only: ATM repricing to 1e-10 relative price (inner tolerance 1e-12), synthetic
+  round trip (b to 4e-9, lambda to 2e-11 relative, spec 1e-6 / 1e-8), `NoRoot` and `at_bound` flags, input validation.
+
+Notes and limits: kappa, rho and c are inputs (no calibration; Phase 6 treats them as model-uncertainty dimensions); one scalar skew for the whole strip, no stochastic vol, so the smile curvature is not
+fitted; the calibration inverts the approximate formula, whose error against the model's own Monte Carlo (above) is part of the fit error; the phi floor is ignored by the formula (never active in the demo
+simulations). Bindings: `_rvx.cheyette_calibrate(dict)` and `_rvx.cheyette_swaption_vol(dict)`.
 
 ## Provenance
 

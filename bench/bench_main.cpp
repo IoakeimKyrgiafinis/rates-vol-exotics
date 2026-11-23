@@ -3,11 +3,14 @@
 
 int run_bench_phase1();
 int run_bench_phase2();
+int run_bench_phase3();
 
 int main() {
     std::printf("== Phase 1: SABR ==\n");
     const int r1 = run_bench_phase1();
     std::printf("\n== Phase 2: LGM ==\n");
     const int r2 = run_bench_phase2();
-    return (r1 != 0 || r2 != 0) ? 1 : 0;
+    std::printf("\n== Phase 3: Cheyette ==\n");
+    const int r3 = run_bench_phase3();
+    return (r1 != 0 || r2 != 0 || r3 != 0) ? 1 : 0;
 }

@@ -88,3 +88,44 @@ calibration repricing 1e-13; simulator within 1.4 s.e., bit-identical across thr
 **Orchestrator check:** 109/109 tests, bench budgets met (calibration 0.03 ms, grid 10nc1 0.35 ms,
 simulation 10k x 40 2.8 ms), demo numbers unchanged after the fix (10nc2 ATM payer 512.7 bp,
 switch premium 137.5 bp at kappa 0.03; 489.4 -> 545.5 bp for kappa -0.02 -> 0.10).
+
+## Phase 3: 2-factor Cheyette with local-vol skew (2026-11-23)
+
+Agents: Sonnet implementer (model, simulator, approximate swaption; one DECISION NEEDED), a fresh
+Sonnet implementer (calibrator, bench, demo, bindings, README), Sonnet reviewer. No fix run: the
+review had no High or Medium.
+
+**Implementer:** Cheyette 2F (r = f(0,t) + x_1 + x_2, y ODE, bond formula, y_bar closed form,
+separable vol phi(x) diag(lambda w) Cchol with phi = max(1 + b (x_1 + x_2), phi_min)), Euler
+simulator implementing `RatePaths` (exact-linear y update, trapezoid numeraire, pseudo / Sobol +
+bridge, replicates, thread-independent), approximate European swaption (frozen gradient, Gaussian
+projection beta, Piterbarg skew averaging, displaced diffusion with mirror for b < 0), strip
+calibrator (exact ATM lambda bootstrap + Brent on b in [-20, 40], FixedSkew mode), demo, bench,
+bindings.
+
+**Decision:** the spec's approximation (expansion at x = 0) was 1-3 bp off the model's own MC at
+5y-10y expiries because E^A[x_1 + x_2] ~ -14 bp at 10y. Added annuity-measure centring (spec step
+3b): level l(t) = 1 + b mu(t), sigma_S -> sigma_S l, b_S = b beta / l. Worst gap within +-100 bp
+fell from 2.6 to 0.95 bp; the MC check of mu agrees to 0.3 bp.
+
+**Review** (own RK4 for y_bar / mean, G2++ state map x = s + (x_G, y_G) to 5e-15, own Euler MC
+within 0.11 bp, centring drift re-derived, 36 calibrations equal the argmin of a dense scan on b):
+- High: none. Medium: none.
+- The +-200 bp approx-vs-MC gap of 1.3-1.7 bp on calibrated strips (lambda 100-160 bp) is the
+  Gaussian model's curve-induced skew that the frozen gradient omits (equals approx minus exact
+  G2++ at b = 0, linear in lambda), not a defect. The 4-6 bp fit RMSE is the quadratic residual of
+  a linear (monotone-skew) smile against SABR curvature (+27.8 bp second difference at 10nc1 1y).
+- Lows (carry forward): unit-test +-200 bp band of 1.1 bp only valid for lambda <= ~90 bp and
+  tenors <= 10y (scale with ATM vol or add a 120 bp / 15y cell); "price increasing in lambda_k" is
+  false for large positive b lambda^2 T (first non-monotone ~145 bp at b = 40, 20y) — wording
+  softened in header and README by the orchestrator, NoRoot stays honest; b unidentified on a flat
+  smile (reports Converged); README "ATM repriced exactly" holds for the approximation only (model
+  MC ATM differs by 0.05-0.31 bp, up to 0.65 bp at b = 25); optional Hessian term for the
+  curve-induced skew.
+- Single-thread suite is 26 s of the 30 s limit (SABR MC test 11.9 s, Cheyette 12.6 s): Phase 4
+  must add little single-thread time or trim existing MC tests.
+
+**Orchestrator check:** 140/140 tests, bench budgets met (simulation 10k x 10y 22 ms, approx
+swaption 5-9 us, 10nc1 calibration 7.5 ms). Demo: b = -9.6 / -9.9 / -10.1 for 10nc1 / 10nc2 /
+20nc5, fit RMSE 6.5 / 5.8 / 4.3 bp (9.3 / 9.0 / 8.6 at b = 0); LGM wing RMS error 9.4-10.0 bp vs
+Cheyette MC 4.3-6.5 bp against SABR.

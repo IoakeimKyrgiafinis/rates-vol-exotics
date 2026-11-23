@@ -36,6 +36,10 @@ add_library(rvx STATIC
   src/model/lgm_bermudan.cpp
   src/calib/lgm_calibrator.cpp
   src/mc/lgm_simulator.cpp
+  src/model/cheyette.cpp
+  src/model/cheyette_swaption.cpp
+  src/mc/cheyette_simulator.cpp
+  src/calib/cheyette_calibrator.cpp
 )
 target_include_directories(rvx PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(rvx PUBLIC Eigen3::Eigen)
@@ -72,6 +76,10 @@ if(RVX_BUILD_TESTS)
     tests/test_model_lgm_bermudan.cpp
     tests/test_calib_lgm.cpp
     tests/test_mc_lgm.cpp
+    tests/test_model_cheyette.cpp
+    tests/test_model_cheyette_swaption.cpp
+    tests/test_mc_cheyette.cpp
+    tests/test_calib_cheyette.cpp
   )
   target_link_libraries(rvx_tests PRIVATE rvx GTest::gtest_main)
   target_compile_definitions(rvx_tests PRIVATE RVX_MARKET_DIR="${CMAKE_CURRENT_SOURCE_DIR}/market"
@@ -92,9 +100,10 @@ if(RVX_BUILD_PYTHON)
   endif()
 endif()
 
-# Phase 1 + 2 benchmarks: 24-cell SABR calibration (< 50 ms) and per-call formula costs; LGM calibration (< 2 ms), grid Bermudan (< 5 ms) and
-# 10,000 x 40 simulation (< 10 ms) budgets. bench_main.cpp runs bench_phase1 / bench_phase2 in order.
-add_executable(rvx_bench bench/bench_main.cpp bench/bench_phase1.cpp bench/bench_phase2.cpp)
+# Phase 1 + 2 + 3 benchmarks: 24-cell SABR calibration (< 50 ms) and per-call formula costs; LGM calibration (< 2 ms), grid Bermudan (< 5 ms) and
+# 10,000 x 40 simulation (< 10 ms) budgets; Cheyette simulation (< 100 ms), approximate swaption (< 20 us) and 10nc1 calibration (< 50 ms).
+# bench_main.cpp runs bench_phase1 / bench_phase2 / bench_phase3 in order.
+add_executable(rvx_bench bench/bench_main.cpp bench/bench_phase1.cpp bench/bench_phase2.cpp bench/bench_phase3.cpp)
 target_link_libraries(rvx_bench PRIVATE rvx)
 target_compile_definitions(rvx_bench PRIVATE RVX_MARKET_DIR="${CMAKE_CURRENT_SOURCE_DIR}/market")
 
@@ -111,3 +120,10 @@ add_executable(rvx_lgm_demo examples/lgm_demo.cpp)
 target_link_libraries(rvx_lgm_demo PRIVATE rvx)
 target_compile_definitions(rvx_lgm_demo PRIVATE RVX_MARKET_DIR="${CMAKE_CURRENT_SOURCE_DIR}/market"
                                                 RVX_RESULTS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/results")
+
+# Phase 3 demo: SABR cube -> 2-factor Cheyette calibrated on the co-terminal strips of 10nc1 / 10nc2 / 20nc5 (lambda(t) + skew b), smile check against the
+# model's own Monte Carlo and the LGM, rho / kappa2 scan; writes results/cheyette_fit.csv, cheyette_smile_check.csv and cheyette_param_scan.csv.
+add_executable(rvx_cheyette_demo examples/cheyette_demo.cpp)
+target_link_libraries(rvx_cheyette_demo PRIVATE rvx)
+target_compile_definitions(rvx_cheyette_demo PRIVATE RVX_MARKET_DIR="${CMAKE_CURRENT_SOURCE_DIR}/market"
+                                                     RVX_RESULTS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/results")
