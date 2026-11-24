@@ -4,6 +4,7 @@
 int run_bench_phase1();
 int run_bench_phase2();
 int run_bench_phase3();
+int run_bench_phase4();
 
 int main() {
     std::printf("== Phase 1: SABR ==\n");
@@ -12,5 +13,7 @@ int main() {
     const int r2 = run_bench_phase2();
     std::printf("\n== Phase 3: Cheyette ==\n");
     const int r3 = run_bench_phase3();
-    return (r1 != 0 || r2 != 0 || r3 != 0) ? 1 : 0;
+    std::printf("\n== Phase 4: Longstaff-Schwartz ==\n");
+    const int r4 = run_bench_phase4();
+    return (r1 != 0 || r2 != 0 || r3 != 0 || r4 != 0) ? 1 : 0;
 }

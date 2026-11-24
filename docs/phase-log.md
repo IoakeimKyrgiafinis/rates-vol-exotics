@@ -129,3 +129,46 @@ within 0.11 bp, centring drift re-derived, 36 calibrations equal the argmin of a
 swaption 5-9 us, 10nc1 calibration 7.5 ms). Demo: b = -9.6 / -9.9 / -10.1 for 10nc1 / 10nc2 /
 20nc5, fit RMSE 6.5 / 5.8 / 4.3 bp (9.3 / 9.0 / 8.6 at b = 0); LGM wing RMS error 9.4-10.0 bp vs
 Cheyette MC 4.3-6.5 bp against SABR.
+
+## Phase 4: Longstaff-Schwartz Bermudan engine, Andersen-Broadie upper bound (2026-11-24)
+
+Agents: Sonnet implementer, Sonnet reviewer (resumed once after a usage limit), fresh Sonnet fix run
+(resumed once after a session restart).
+
+**Implementer:** `PathGenerator` (LGM exact / Cheyette Euler) with `branch` from (k, p) and relative
+numeraire, seeded by (seed, k, p); LSM engine (ITM regression on standardised {1, S, S^2, S^3}
+[+ short rate, S r for 2F], ColPivQR, frozen rule on an independent pricing set, in-sample as
+diagnostic, exercise diagnostics, critical swap rate); AB upper bound (nested at every node,
+control variate L_0); demo, bench, bindings. RatePaths unchanged (friend declarations only).
+Housekeeping: SABR MC test trimmed to 250k / 75k pairs (assertions unchanged; single-thread suite
+26 s -> 13.4 s). Accepted deviations: regression target is the time-t_k value of future cash
+flows; AB nested at exercise nodes too; AB tested on a subset of cells for test time.
+
+**Review** (own LSM on identical paths agrees to 1e-15; own AB within 1.7 s.e., gap falling with
+n_inner; Cheyette branching tower test; 1F Gaussian Cheyette vs exact LGM grid within the Euler
+bias):
+- High: none.
+- M1 `low_se` excludes exercise-rule noise; one Sobol 2^15 regression seed gave -1.13% vs the grid
+  with s.e. 0.067%. **Fix run:** diagnosed as estimator fragility, not a defect (no rank /
+  extrapolation / Sobol issue; one far-tail regression path, S 5.5 ITM-sd out with realised value
+  ~5x the fit, carries the cubic; removing it restores -0.03%; pseudo-random 2^15 shows the same,
+  2^17 Sobol 0/120 outliers). Added `lsm_price_rule_replicated` (i.i.d. regression + pricing sets
+  per rule, s.e. = sd / sqrt(n_rules)); `low_se` documented as pricing noise only. Demo LGM rows
+  use 8 rules: worst |low / grid - 1| 0.46% -> 0.16%. **Decision (orchestrator):** no robust
+  regression (trimming / Huber bias the right-skewed continuation); later phases use >= 2^17
+  regression paths, the replicated s.e. and the AB gap as the check, and a fixed rule across bumps.
+- Doc fixes in the same run: Euler bias is +0.10..+0.50% for 20nc5 at 24 steps/y (upward); AB
+  gap >= 0 asserted exactly (pathwise by telescoping).
+- Item 5 verdict (model effect, not a bug): calibrated 2F Cheyette prices Bermudans below LGM
+  because it RAISES the inter-temporal correlation of co-terminal swap rates (10nc5 0.838 vs 0.823
+  for 1F; 10nc2 0.726 vs 0.705), lowering the switch value; LGM kappa 0.003 reproduces the
+  deficit; skew contributes < 1%; engine choices (basis, paths, steps) move it < 0.2%. At ATM
+  (equal Europeans within 1.5 bp) the 2F Bermudan is 1.5-4.3% lower; off-ATM rows mix in a
+  European mismatch (single skew vs StrikeMatched LGM). Phase 6 must compare at equal Europeans.
+- Lows (carry forward): 8-replicate s.e. has 7 d.o.f. (4-s.e. thresholds loose by t7);
+  pricing_replicates must match the simulator's rqmc_replicates (unchecked); no Cheyette AB test
+  against an exact reference (reviewer probe: 12 trades upper >= grid); Cheyette 1F test covers
+  5nc1 ATM only; branch() uses the model in `outer`, not the generator's (type checked only).
+
+**Orchestrator check:** 161/161 tests (3.3 s all threads, 13.7 s single-thread), bench budgets met
+(LSM LGM 43 ms, Cheyette 188 ms, AB LGM 21 ms); demo ~37 s.

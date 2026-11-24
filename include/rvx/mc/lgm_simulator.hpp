@@ -9,6 +9,8 @@
 
 namespace rvx::mc {
 
+class LgmGenerator; // path_generator.hpp: builds branched sub-paths (friend of LgmPaths)
+
 enum class RngKind {
     Pseudo, // std::mt19937_64 per path block, inverse-CDF normals
     Sobol   // Sobol + Brownian bridge (on the zeta clock) with a random digital shift per replicate
@@ -43,6 +45,7 @@ public:
     [[nodiscard]] std::size_t n_replicates() const noexcept { return replicates_; }
 
 private:
+    friend class LgmGenerator; // Phase 4: sub-paths branched from an outer path's state fill x_ / inv_num_ directly
     friend LgmPaths simulate_lgm(const model::LgmModel&, std::vector<double>, std::size_t, std::uint64_t, const LgmSimOptions&);
     LgmPaths(model::LgmModel model, std::vector<double> dates, std::size_t n_paths, std::size_t replicates);
 

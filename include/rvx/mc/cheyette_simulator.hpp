@@ -10,6 +10,8 @@
 
 namespace rvx::mc {
 
+class CheyetteGenerator; // path_generator.hpp: builds branched sub-paths (friend of CheyettePaths)
+
 struct CheyetteSimOptions {
     RngKind rng{RngKind::Sobol};
     bool antithetic{false};           // pairs of paths (2q, 2q+1) with opposite normals (needs even block_size and n_paths)
@@ -53,6 +55,7 @@ public:
     [[nodiscard]] std::size_t phi_floor_hits() const noexcept { return floor_hits_; }
 
 private:
+    friend class CheyetteGenerator; // Phase 4: sub-paths branched from an outer path's state fill the state arrays directly
     friend CheyettePaths simulate_cheyette(const model::CheyetteModel&, std::vector<double>, std::size_t, std::uint64_t,
                                            const CheyetteSimOptions&);
     CheyettePaths(model::CheyetteModel model, std::vector<double> dates, std::size_t n_paths, std::size_t replicates);

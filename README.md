@@ -13,7 +13,7 @@ justify?**
 | 1 | SABR (Hagan normal-vol expansion, any beta, shifted), ATM-exact alpha, LM calibration loop per smile, SABR cube over expiry x tenor, parameter sensitivities, Bartlett delta, density / arbitrage check, MC validation | done |
 | 2 | 1-factor LGM: H(t), zeta(t), closed-form ZCB / Jamshidian European swaption, co-terminal bootstrap calibration (strike-matched to the SABR cube), exact simulation, 1-D grid rollback Bermudan (benchmark) | done |
 | 3 | 2-factor Cheyette (quasi-Gaussian) with linear local-vol skew: state x (2), y (2x2), ZCB reconstruction, Euler simulator, frozen-gradient displaced-diffusion swaption approximation, calibration of lambda(t) and skew; G2++ limit check | done |
-| 4 | Longstaff-Schwartz Bermudan swaption engine on any path generator (LGM, Cheyette): regression basis, two-pass low-biased estimator, Andersen-Broadie dual upper bound, exercise boundary output; validated against the LGM grid | planned |
+| 4 | Longstaff-Schwartz Bermudan swaption engine on any path generator (LGM, Cheyette): regression basis, two-pass low-biased estimator, Andersen-Broadie dual upper bound, exercise boundary output; validated against the LGM grid | done |
 | 5 | Risk: multi-pillar DV01 and gamma (curve bump -> recalibrate -> reprice, CRN), vega bucketing over the swaption grid, SABR alpha / rho / nu risk through the calibration chain, sticky-strike vs sticky-ATM, risk report | planned |
 | 6 | Model uncertainty: book valued under SABR-normal, LGM (ATM- and strike-calibrated), Cheyette 2F (parameter grid); divergence per trade, reserve sizing, vega-normalised desk limits, stress tests, markdown + SVG report | planned |
 | 7 (optional) | Real smiles: Eris SOFR curve + DTCC public swaption trades (pipeline from Project 21) -> SABR fits and the reserve study on real data | planned |
@@ -175,6 +175,120 @@ Headline numbers (Release, 16 threads; SABR-cube fixture, strips of 10nc1 / 10nc
 Notes and limits: kappa, rho and c are inputs (no calibration; Phase 6 treats them as model-uncertainty dimensions); one scalar skew for the whole strip, no stochastic vol, so the smile curvature is not
 fitted; the calibration inverts the approximate formula, whose error against the model's own Monte Carlo (above) is part of the fit error; the phi floor is ignored by the formula (never active in the demo
 simulations). Bindings: `_rvx.cheyette_calibrate(dict)` and `_rvx.cheyette_swaption_vol(dict)`.
+
+## Phase 4: Longstaff-Schwartz Bermudans with an Andersen-Broadie upper bound
+
+What is in it (`rvx::mc`; spec in `docs/specs/phase-4-lsm.md`):
+
+- `mc/path_generator.hpp`: `PathGenerator` = fresh paths (`simulate`) + `branch` (n_inner sub-paths started from path p of an outer set at its date k, with a **relative**
+  numeraire N(t_k) / N(t_j)). `LgmGenerator` branches exactly (independent increments); `CheyetteGenerator` restarts the Euler recursion of `simulate_cheyette` from the state
+  (x_1, x_2, y_11, y_12, y_22) and restarts the numeraire integral at t_k. Inner paths are pseudo-random, seeded by a pure function of (seed, k, p), so nothing depends on the thread
+  count or the evaluation order. `RatePaths` is unchanged; `LgmPaths` / `CheyettePaths` only gained a `friend` declaration for their generator (to fill the state arrays of a branched set).
+- `mc/lsm.hpp`: model-agnostic Longstaff-Schwartz on any `RatePaths`. Exercise value from the bonds `P(t_k, T_i)` of the swap entered; basis `{1, u, ..., u^degree}` in the standardised
+  co-terminal swap rate (degree 3), optionally the annuity, the short rate `r = -ln P(t, t + 0.25) / 0.25` and the cross term `u r` (ON for 2-factor paths, OFF for 1-factor); regression
+  on in-the-money paths only with `Eigen::ColPivHouseholderQR` on the standardised design matrix; fewer than 4 x (basis size) ITM paths at a date -> no regression, no exercise there.
+  The regression target is the value **at t_k** of the later cash flows of the current strategy (deflated cash flow / `inv_numeraire(k)`), which is a function of the Markov state alone; this
+  is also what lets the frozen rule run on branched sub-paths whose numeraire is relative. **Low-biased price: the frozen rule applied to an independent pricing set** (s.e. from the
+  replicates of the Sobol set, or the sample s.d.). That `low_se` is the error of the pricing-set mean **given the rule**; it does not include the noise of the rule itself (the regression
+  draw), which has a heavy lower tail (see the notes below). `lsm_price_rule_replicated` repeats regression + pricing on `n_rules` independent pairs of path sets (the pricing set of each rule
+  is its own, so the rule lows are i.i.d. and the sample s.d. across rules / sqrt(n_rules) is a total s.e. with no covariance model) and returns the mean low with that s.e.; the
+  in-sample estimate on the regression set is reported as a diagnostic. Diagnostics per exercise date: exercise probability, ITM fraction,
+  regression R^2, ITM count, the critical co-terminal swap rate of a 1-D rule (root of fitted exercise value minus fitted continuation); plus the co-terminal Europeans from the same paths,
+  their maximum and the switch premium (with the paired s.e.).
+- `mc/lsm_upper.hpp`: Andersen-Broadie dual. On `n_outer` fresh outer paths, at every exercise date and path the value of following the frozen rule from the later dates is the average over
+  `n_inner` branched paths (C_k); the policy value L_k is the exercise value where the rule exercises and C_k otherwise, the martingale increments are L_k - C_{k-1}, the dual is
+  `max_k (Z_k - pi_k)` and `upper = low + mean(dual - L_0)`. With one exercise date the gap is exactly 0. The finite `n_inner` biases the gap **upward** (Jensen on the max of noisy terms; a
+  test shows the gap falling by more than half from 8 to 128 inner paths) and the bound stays valid; `gap_se` is the outer-path s.e. Defaults 500 x 200, OpenMP over outer paths, bit-identical
+  for any thread count.
+
+Run it:
+
+```bash
+./build/rvx_lsm_demo.exe   # writes results/lsm_bermudans.csv and lsm_exercise.csv (about 40 s on 16 threads)
+./build/rvx_bench.exe      # Phase 1 - 4 budgets
+```
+
+Headline numbers (Release, 16 threads; 24 trades = 10nc1 / 10nc2 / 10nc5 / 20nc5 annual, payer and receiver, ATM and ATM +- 100 bp; upper bound 500 x 200; LGM kappa 0.03 StrikeMatched;
+Cheyette = Phase 3 defaults with fitted lambda(t) and b, Euler 24 steps / year; prices in bp of notional, s.e. in brackets). **LGM LSM rows: the low price is the mean of 8 independent rules**
+(each with its own 2^15 Sobol regression paths and its own 2^15 Sobol pricing paths in 8 replicates), its s.e. is the spread across the rules / sqrt(8), so it **includes the rule noise**; the
+upper bound, its gap and the exercise diagnostics are those of the first rule. **Cheyette rows: one rule** (2^15 + 2^15 Sobol paths), s.e. of the pricing set only (rule noise not included; read
+it against the AB gap, which is shown for every row that has an upper bound):
+
+- **LSM vs the LGM grid** (ATM rows; every row is in `results/lsm_bermudans.csv`; the AB gap is the gap of the first rule, `1-rule sd` the s.d. of one rule's low across the 8 rules):
+
+  | trade (ATM) | grid | LSM low, 8 rules (total s.e.) | upper (s.e.) | AB gap, bp (% of price) | 1-rule sd |
+  |---|---|---|---|---|---|
+  | 10nc1 payer | 545.93 | 545.93 (0.22) | 546.86 (0.53) | 1.25 (0.23 %) | 0.62 |
+  | 10nc1 receiver | 454.20 | 454.32 (0.29) | 456.27 (0.94) | 1.49 (0.33 %) | 0.81 |
+  | 10nc2 payer | 512.74 | 512.71 (0.14) | 513.03 (0.53) | 0.73 (0.14 %) | 0.40 |
+  | 10nc2 receiver | 455.23 | 455.64 (0.29) | 455.70 (0.73) | 0.98 (0.22 %) | 0.83 |
+  | 10nc5 payer | 355.45 | 355.43 (0.05) | 355.62 (0.19) | 0.18 (0.05 %) | 0.14 |
+  | 10nc5 receiver | 344.65 | 344.89 (0.09) | 345.46 (0.36) | 0.18 (0.05 %) | 0.25 |
+  | 20nc5 payer | 984.78 | 984.20 (0.31) | 985.60 (0.51) | 1.24 (0.13 %) | 0.87 |
+  | 20nc5 receiver | 882.86 | 883.03 (0.28) | 886.85 (1.28) | 2.81 (0.32 %) | 0.80 |
+
+  Over all 24 LGM trades: mean low / grid - 1 = -0.017 % (the one-sided regression bias), the largest |low / grid - 1| is 0.16 % (10nc1 receiver ATM - 100, -1.8 s.e.), the largest
+  (low - grid) / s.e. is +2.7 (10nc5 receiver ATM, +0.07 %) and the most negative -3.4 (20nc5 payer ATM + 100, -0.07 %: the s.e. measures noise, not the bias, and the bias is one-sided), and the
+  largest AB gap is 0.39 % of the price (20nc5 receiver ATM - 100). The grid price lies within [low - 2 s.e., upper + 2 s.e.] in 23 of 24 trades (the exception is the +2.7 s.e. one above, with
+  the s.e. carrying 7 degrees of freedom). **Regression bias** (scratch probe with the same code, 12 cells of 10nc1 / 10nc5, 12 regression seeds against a fixed 2^19 pricing set): -0.08 % worst
+  single run with 2^13 regression paths, 0.021 % with 2^20; the tests allow 0.15 %.
+  **Rule noise is not in a single `low_se`** (Phase 4 review, reproduced and diagnosed here): for the 20nc5 receiver at ATM - 100 bp (LGM, kappa 0.03) with 2^15 Sobol regression paths and a fixed
+  2^19 pricing set (8 replicates), regression seed 714 gives low / grid - 1 = -1.13 % with a reported s.e. of 0.07 %, while 57 of the 60 seeds 700 - 759 give -0.02 .. -0.12 % (the other two
+  outliers: seed 712 -1.48 %, seed 730 -0.83 %); over 200 further Sobol seeds (2^17 pricing set) the median is -0.04 % and 4 % of the seeds are 0.25 - 1.25 % low, and 7.5 % of 200 pseudo-random
+  regression sets are 0.25 - 1.9 % low (so it is not a Sobol artefact); with 2^17 Sobol regression paths none of 120 seeds is worse than -0.29 %. Diagnosis of seed 714: no rank deficiency (condition number
+  of the standardised design 14 - 19, 2.3k - 7.6k in-the-money paths per date), no extrapolation (at most 0.06 % of the in-the-money pricing paths lie outside the in-the-money range of the regression
+  set and none of them exercises there); instead one far-tail regression path (S = -2.9 %, 5.5 standard deviations of the in-the-money sample below its mean) whose realised later cash flow is 120,000 bp
+  against a fitted continuation of 24,000 bp (the LGM numeraire ratio is lognormal) is an influential point of the cubic: the 20 largest residuals carry 39 % of the squared residuals at the first date (6 % for
+  a typical seed), R^2 falls from 0.42 to 0.33, the u^3 coefficient moves from -0.0004 to -0.011 and the exercise boundary moves by 8 - 34 bp over the first eleven dates (against the rule of a 2^20-path regression). Dropping the single largest-residual path
+  at each date restores the price (seed 714: -1.24 % -> -0.03 %). This is estimator fragility, not a coding error: the least-squares fit is what the spec asks for, and a robust variant (trimming,
+  winsorising, Huber, a lower degree) changes what is estimated, so none is applied. What the library offers is the rule-replicated price above (the table: 1-rule sd 0.14 - 1.57 bp against a total s.e. of
+  0.05 - 0.56 bp) and the AB gap, which bounds the suboptimality of the rule.
+- **LGM vs Cheyette 2F vs Gaussian 2F** (LSM low; ATM rows; the LGM column is the grid; the Cheyette / Gaussian s.e. are pricing-set only; b = -9.6 / -9.9 / -10.1 / -10.1 for 10nc1 / 10nc2 / 10nc5 / 20nc5):
+
+  | trade (ATM) | LGM | Cheyette 2F | Gaussian 2F | Cheyette - LGM | Cheyette AB gap, bp (%) | switch premium LGM / Cheyette |
+  |---|---|---|---|---|---|---|
+  | 10nc1 payer | 545.93 | 527.62 (0.80) | 523.77 (0.98) | -18.3 (-3.4 %) | 0.93 (0.18 %) | 147.3 / 130.0 |
+  | 10nc1 receiver | 454.20 | 434.83 (0.61) | 435.88 (0.45) | -19.4 (-4.3 %) | 1.84 (0.42 %) | 134.9 / 115.8 |
+  | 10nc2 payer | 512.74 | 496.59 (0.67) | 494.04 (0.75) | -16.2 (-3.1 %) | 0.71 (0.14 %) | 137.5 / 121.8 |
+  | 10nc2 receiver | 455.23 | 440.49 (0.67) | 442.17 (0.68) | -14.7 (-3.2 %) | 1.58 (0.36 %) | 114.1 / 99.2 |
+  | 10nc5 payer | 355.45 | 350.04 (0.45) | 349.29 (0.32) | -5.4 (-1.5 %) | 0.12 (0.03 %) | 48.2 / 42.5 |
+  | 10nc5 receiver | 344.65 | 338.66 (0.39) | 339.53 (0.19) | -6.0 (-1.7 %) | 0.17 (0.05 %) | 37.6 / 30.5 |
+  | 20nc5 payer | 984.78 | 958.02 (1.41) | 955.73 (1.52) | -26.8 (-2.7 %) | 1.52 (0.16 %) | 285.5 / 260.2 |
+  | 20nc5 receiver | 882.86 | 855.89 (2.20) | 864.36 (2.10) | -27.0 (-3.1 %) | 2.36 (0.28 %) | 184.4 / 155.8 |
+
+  The co-terminal Europeans (maximum over the dates, from the pricing paths) agree between LGM and Cheyette to within 1.5 bp at ATM (3.3 bp including the Gaussian 2F, e.g. 398.6 / 397.6 / 395.3 for the
+  10nc1 payer), so the ATM Bermudan difference is almost all **switch premium**: the 2-factor models give 9 - 19 % less optionality than the 1-factor LGM (the Gaussian 2F has nearly the same
+  premium as the skewed Cheyette, so this is the factor structure, not the skew). Across all 24 trades the Cheyette price is below the LGM grid by 5 - 63 bp (1.4 - 12.2 % of the price; the
+  largest relative gap is the 10nc1 receiver at ATM - 100, 31.5 bp of 258). **Read the 12.2 % with care:** the off-ATM rows mix in a European mismatch, because the Cheyette has one skew `b` per
+  structure (fitted to the co-terminal ATM smile) while the StrikeMatched LGM matches each co-terminal European at the trade's own strike (10nc1 receiver ATM - 100: max European -8.2 % against
+  Bermudan -12.2 %, the review's exact Europeans give -8.3 %). The clean model comparison is at ATM, where the Europeans agree (within 0.5 bp in the review's exact comparison) and the Bermudan is
+  1.5 - 4.3 % lower (1.5 - 3.2 % for 10nc2 / 10nc5 / 20nc5, 3.4 - 4.3 % for 10nc1). Mechanism (measured in the Phase 4 review): the calibrated 2-factor model raises the mean
+  pairwise correlation of the co-terminal swap rates S_k(t_k) (10nc5: 0.838 against 0.823 for the 1-factor model; 10nc2: 0.726 against 0.705), which lowers the switch value; a 1-factor LGM with
+  kappa = 0.003 reproduces the 2F deficit (-2.5 % for 10nc2, -1.6 % for 10nc5).
+  The skew `b = -10` moves the Bermudan relative to the Gaussian 2F with the same ATM calibration by **+17 .. +19 bp at ATM - 100, within +-4 bp at ATM and -14 .. -16 bp at ATM + 100** for 10nc1
+  (20nc5: +31 .. +44, -8 .. +2, -43 .. -46 bp), on both sides: the calibrated vol is higher on the low-strike wing. This is a preview of the Phase 6 model-uncertainty study.
+- **Exercise diagnostics** (10nc2 ATM payer, strike 4.79 %, `results/lsm_exercise.csv`): the 1-factor rule exercises at the first date (t = 2) only above a swap rate of **6.10 %** (131 bp
+  above the strike), the critical rate falling to 5.78 % at t = 5, 5.15 % at t = 8 and 4.79 % (the strike) at the last date; per-date exercise probability 0.20 / 0.13 / 0.10 / 0.08 / 0.08 / 0.06 / 0.06 / 0.06
+  (t = 2 .. 9), 78 % of the paths exercise at some date, expected exercise time 4.5 y (Cheyette 2F: 76 %, 4.4 y; 10nc2 receiver 56 % / 3.9 y); all from the first LGM rule. The critical rates agree with the exercise boundary
+  of the LGM grid to within 4 bp (largest difference 3.8 bp with 2^14 paths, tested to 10 bp). The regression R^2 rises from 0.39 (t = 2) to 0.815 (t = 8) (it is low early because the target is a
+  realised cash flow, not its conditional mean). On Cheyette paths the two-factor basis (short rate and S r added) lifted the 10nc1 low prices by 0.07 - 0.5 % relative to the polynomial in S alone
+  (single probe run with 2^15 paths, s.e. 0.1 - 0.2 %).
+- **Speed** (all threads, best of several; timings on this machine vary by up to 1.5x between runs): LSM 10nc1 on LGM paths, simulation of 2 x 50,000 paths + regression + pricing **41 ms**
+  (budget 500 ms; 74 ms on one thread), on Cheyette 2F paths (24 steps / year) **189 ms** (budget 3 s; 1.5 s on one thread), Andersen-Broadie bound on LGM with 500 x 200 **20 ms** (budget 2 s;
+  208 ms on one thread), on Cheyette 0.55 s (6.5 s on one thread).
+- **Tests**: 161 tests in total (21 new in `tests/test_mc_path_generator.cpp`, `test_mc_lsm.cpp`, `test_mc_lsm_upper.cpp`), 3.5 s on all threads and **13.7 s single-threaded** (19.9 s in a
+  first, busier run; 25.8 s after Phase 3 before the trim below): the Phase 4 tests add about 2.5 s single-threaded (0.8 s of it the three rule-replicated tests) and the Phase 1 SABR Monte Carlo test was cut to a quarter of its pairs
+  (11.9 s -> 1.8 s single-threaded; the gaps against Hagan and the new s.e. are in its comments). They cover the one-exercise-date identities (LSM low = closed-form European, gap exactly 0), LSM vs grid on 12 LGM cells, the 1-factor Gaussian Cheyette against the Hull-White LGM grid
+  (Euler bias allowance 0.2 %, measured by step doubling), the branching laws, the noise-free regression, determinism for 1 vs all threads, dominance (with the AB gap asserted >= 0 exactly: it is
+  non-negative pathwise), the rule-replicated s.e. (it covers the scatter of independent replicated runs, 1.2 bp against 0.9 bp reported, while one rule's own s.e. is 0.65 bp against a 2.75 bp spread
+  of the lows) and input validation.
+
+Notes and limits: the low price is a lower bound only up to Monte Carlo error (the rule is frozen on an independent set, so it is unbiased for the policy's value, which is at most the price); the
+upper bound is valid up to MC error but loose by the inner-sample bias (gap 0.01 - 0.4 % of the price at 500 x 200, see above); the regression is on the state of the current date only (no
+path-dependent regressors), degree 3, one rule per date; `LsmResult::low_se` excludes the noise of the rule (use `lsm_price_rule_replicated` and the AB gap, see above), and the Cheyette
+rows of the demo are single-rule prices; the Euler bias of the Cheyette paths, measured on the exact 1-factor Gaussian Cheyette equivalent (Hull-White LGM grid) at 24 steps / year, is
++0.10 % to +0.50 % of the price for 20nc5 (+0.29 % at the receiver ATM, falling to +0.11 % at 48 steps / year), upward (the true prices are slightly lower); notice lags, cash settlement and Greeks are not implemented. Binding: `_rvx.lsm_bermudan(dict)` (LGM or Cheyette, low, upper
+and the per-date diagnostics).
 
 ## Provenance
 

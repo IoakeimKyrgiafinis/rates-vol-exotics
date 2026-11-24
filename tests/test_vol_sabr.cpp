@@ -433,15 +433,17 @@ TEST(SabrMonteCarlo, HaganNormalVolMatchesMcAtOneYearAndDegradesAtLongExpiryHigh
     const double F = 0.03;
     const std::vector<double> offsets{-200, -100, -50, 0, 50, 100, 200};
 
-    // T = 1, nu = 0.4: 1M antithetic pairs x 64 steps per year (~0.3 s): vol s.e. 0.003 - 0.04 bp (conditional-MC price, OTM options).
+    // T = 1, nu = 0.4: 250k antithetic pairs x 64 steps per year (~0.08 s; a quarter of the 1M pairs of Phases 1-3, trimmed in Phase 4 to give the suite room):
+    // vol s.e. 0.005 - 0.075 bp (conditional-MC price, OTM options; 0.003 - 0.04 bp at 1M pairs). Gaps measured at 250k pairs, Hagan - MC (s.e.) in bp:
+    // -200: 0.447 (0.075), -100: 0.176 (0.054), -50: 0.049 (0.047), ATM: 0.009 (0.006), +50: -0.078 (0.005), +100: -0.123 (0.006), +200: -0.094 (0.013).
     // Time-discretisation of the trapezoid I is not a limiting factor: at 4M pairs the gaps at 16, 64 and 256 steps per year agree
     // to 0.01 bp (done once offline when sizing this test).
     const SabrParams p1{0.01, 0.0, -0.3, 0.4, 0.0};
     rvx::test::SabrMcConfig cfg1;
-    cfg1.n_pairs = 1000000;
+    cfg1.n_pairs = 250000;
     cfg1.steps_per_year = 64;
     const auto g1 = mc_gaps(F, 1.0, p1, offsets, cfg1);
-    print_gaps("beta=0 T=1 alpha=1% rho=-0.3 nu=0.4 (1M pairs, 64 steps/y), gap = Hagan - MC", g1);
+    print_gaps("beta=0 T=1 alpha=1% rho=-0.3 nu=0.4 (250k pairs, 64 steps/y), gap = Hagan - MC", g1);
     // Expansion error: Hagan's formula is first order in T, the neglected terms are O((nu^2 T)^2) sigma. The constant 0.3 in
     //   bound = 0.3 (nu^2 T)^2 sigma_atm  (= 0.78 bp here)
     // was chosen AFTER measuring the gap: it grows like nu^3-4 (at -200 bp: 0.008, 0.066, 0.23, 0.556 bp for nu = 0.1, 0.2, 0.3, 0.4;
@@ -458,21 +460,23 @@ TEST(SabrMonteCarlo, HaganNormalVolMatchesMcAtOneYearAndDegradesAtLongExpiryHigh
         max_gap_1 = std::max(max_gap_1, std::abs(r.gap_bp));
     }
 
-    // T = 10, nu = 0.5: nu^2 T = 2.5, the expansion is far outside its range. 300k pairs x 32 steps per year (~0.4 s); the gaps are
-    // 1 - 11 bp, two orders above the Monte Carlo noise (0.1 - 0.3 bp) and the ~0.05 bp discretisation bias, so the comparison is clean.
+    // T = 10, nu = 0.5: nu^2 T = 2.5, the expansion is far outside its range. 75k pairs x 32 steps per year (~0.1 s; a quarter of the 300k pairs of Phases 1-3):
+    // the gaps are 0.07 - 9.3 bp (-200: 9.32 (0.66), -100: 4.65 (0.62), -50: 2.48 (0.61), ATM: 1.16 (0.27), +50: -0.07 (0.28), +100: -0.53 (0.28), +200: 0.64 (0.32)),
+    // the MC noise is 0.3 - 0.7 bp (0.1 - 0.3 bp at 300k pairs) and the discretisation bias ~0.05 bp, so the comparison with the left wing and ATM (the cells the
+    // assertions below use) stays clean.
     const SabrParams p10{0.01, 0.0, -0.3, 0.5, 0.0};
     rvx::test::SabrMcConfig cfg10;
-    cfg10.n_pairs = 300000;
+    cfg10.n_pairs = 75000;
     cfg10.steps_per_year = 32;
     const auto g10 = mc_gaps(F, 10.0, p10, offsets, cfg10);
-    print_gaps("beta=0 T=10 alpha=1% rho=-0.3 nu=0.5 (300k pairs, 32 steps/y), gap = Hagan - MC", g10);
+    print_gaps("beta=0 T=10 alpha=1% rho=-0.3 nu=0.5 (75k pairs, 32 steps/y), gap = Hagan - MC", g10);
     double max_gap_10 = 0.0;
     for (const auto& r : g10) max_gap_10 = std::max(max_gap_10, std::abs(r.gap_bp));
     // The expansion error grows with nu^2 T: at least as large as at T = 1, overall, at the money and in the left wing.
     EXPECT_GE(max_gap_10, max_gap_1);
     EXPECT_GE(std::abs(g10[3].gap_bp), std::abs(g1[3].gap_bp));
     EXPECT_GE(std::abs(g10[0].gap_bp), std::abs(g1[0].gap_bp));
-    EXPECT_GT(max_gap_10, 5.0 * max_gap_1); // in fact an order of magnitude larger here (about 10.5 bp vs 0.55 bp)
+    EXPECT_GT(max_gap_10, 5.0 * max_gap_1); // in fact 20 times larger here (about 9.3 bp vs 0.45 bp at these path counts)
 }
 
 TEST(SabrMonteCarlo, ResultIsIndependentOfThreadCount) {

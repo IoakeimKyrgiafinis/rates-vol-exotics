@@ -1,10 +1,15 @@
 // Minimal pybind11 module for rvx. Exposes the Bachelier (normal) price, the Phase 1 SABR functions (normal vol, ATM alpha, per-smile
-// calibration), the Phase 2 grid Bermudan in the 1-factor LGM and the Phase 3 2-factor Cheyette (calibration to a co-terminal strip, approximate
-// swaption vols). Lists / dicts only (no numpy in the MSYS2 Python).
+// calibration), the Phase 2 grid Bermudan in the 1-factor LGM, the Phase 3 2-factor Cheyette (calibration to a co-terminal strip, approximate
+// swaption vols) and the Phase 4 Longstaff-Schwartz Bermudan with the Andersen-Broadie upper bound. Lists / dicts only (no numpy in the MSYS2 Python).
 #include "rvx/calib/cheyette_calibrator.hpp"
 #include "rvx/calib/lgm_calibrator.hpp"
 #include "rvx/calib/sabr_calibrator.hpp"
 #include "rvx/curve/discount_curve.hpp"
+#include "rvx/mc/cheyette_simulator.hpp"
+#include "rvx/mc/lgm_simulator.hpp"
+#include "rvx/mc/lsm.hpp"
+#include "rvx/mc/lsm_upper.hpp"
+#include "rvx/mc/path_generator.hpp"
 #include "rvx/model/bachelier.hpp"
 #include "rvx/model/cheyette.hpp"
 #include "rvx/model/cheyette_swaption.hpp"
@@ -16,6 +21,8 @@
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
 
+#include <cstdint>
+#include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -307,6 +314,134 @@ py::dict cheyette_swaption_vol(const py::dict& in) {
     return out;
 }
 
+template <class T>
+T lsm_required(const py::dict& d, const char* key) {
+    if (!d.contains(key)) throw std::invalid_argument(std::string("lsm_bermudan: missing key '") + key + "'.");
+    return d[key].cast<T>();
+}
+
+// Longstaff-Schwartz Bermudan swaption with the Andersen-Broadie upper bound on LGM or 2-factor Cheyette paths. Input dict: curve_times, curve_dfs,
+// model ('lgm' | 'cheyette'), the trade (exercise_times, end, strike; optional freq (1), payer (True), notional (1)) and the model:
+//   lgm: kappa, knots, zeta (zeta(t) piecewise linear, zeta(0) = 0);
+//   cheyette: knots, lambdas; optional kappa1 (0.03), kappa2 (0.6), rho (-0.6), c (0.8), b (0), phi_min (0.05), steps_per_year (24).
+// Options: n_regression_paths (16384), n_pricing_paths (16384), replicates (8, Sobol shifts of the pricing set; n_pricing_paths must be a multiple), seed (1), degree (3),
+// basis ('auto' = polynomial in S for lgm, + short rate and S r for cheyette | 'one_factor' | 'two_factor'), annuity (False; adds the annuity regressor),
+// upper (True), n_outer (500), n_inner (200).
+// Output dict: low, low_se (the independent-pricing-set estimate, a lower bound up to MC error), in_sample, in_sample_se, upper, upper_se, gap, gap_se (if upper),
+// europeans, europeans_se, max_european, argmax_european, switch_premium, switch_premium_se, exercise_probability, expected_exercise_time and dates (list of dicts:
+// time, exercise_probability, itm_fraction, regression_fitted, regression_r2, n_itm_regression, critical_swap_rate).
+py::dict lsm_bermudan(const py::dict& in) {
+    namespace mc = rvx::mc;
+    namespace trade = rvx::trade;
+    const rvx::curve::DiscountCurve curve(lsm_required<std::vector<double>>(in, "curve_times"), lsm_required<std::vector<double>>(in, "curve_dfs"));
+    trade::BermudanSwaption b;
+    b.exercise_times = lsm_required<std::vector<double>>(in, "exercise_times");
+    b.end = lsm_required<double>(in, "end");
+    b.strike = lsm_required<double>(in, "strike");
+    b.freq = get_or<int>(in, "freq", 1);
+    b.payer = get_or<bool>(in, "payer", true);
+    b.notional = get_or<double>(in, "notional", 1.0);
+    b.validate();
+
+    const std::string model_name = lsm_required<std::string>(in, "model");
+    if (model_name != "lgm" && model_name != "cheyette") throw std::invalid_argument("lsm_bermudan: model must be 'lgm' or 'cheyette'.");
+    const bool lgm = model_name == "lgm";
+    const std::size_t n_reg = get_or<std::size_t>(in, "n_regression_paths", 16384);
+    const std::size_t n_prc = get_or<std::size_t>(in, "n_pricing_paths", 16384);
+    const std::size_t reps = get_or<std::size_t>(in, "replicates", 8);
+    const auto seed = get_or<std::uint64_t>(in, "seed", 1);
+
+    mc::LsmOptions opt;
+    const std::string basis = get_or<std::string>(in, "basis", "auto");
+    if (basis == "auto") opt.basis = lgm ? mc::LsmBasis::one_factor() : mc::LsmBasis::two_factor();
+    else if (basis == "one_factor") opt.basis = mc::LsmBasis::one_factor();
+    else if (basis == "two_factor") opt.basis = mc::LsmBasis::two_factor();
+    else throw std::invalid_argument("lsm_bermudan: basis must be 'auto', 'one_factor' or 'two_factor'.");
+    opt.basis.degree = get_or<int>(in, "degree", opt.basis.degree);
+    opt.basis.annuity = get_or<bool>(in, "annuity", opt.basis.annuity);
+    opt.pricing_replicates = reps;
+
+    mc::LsmResult low;
+    std::unique_ptr<mc::PathGenerator> upper_gen;
+    if (lgm) {
+        const rvx::model::LgmModel m(curve, lsm_required<double>(in, "kappa"), lsm_required<std::vector<double>>(in, "knots"),
+                                     lsm_required<std::vector<double>>(in, "zeta"));
+        mc::LgmSimOptions a;
+        mc::LgmSimOptions p = a;
+        p.rqmc_replicates = reps;
+        const auto reg = mc::simulate_lgm(m, b.exercise_times, n_reg, seed, a);
+        const auto prc = mc::simulate_lgm(m, b.exercise_times, n_prc, seed + 1, p);
+        low = mc::lsm_price(b, reg, prc, opt);
+        mc::LgmSimOptions g;
+        g.rng = mc::RngKind::Pseudo;
+        upper_gen = std::make_unique<mc::LgmGenerator>(m, g);
+    } else {
+        rvx::model::CheyetteParams cp;
+        cp.kappa1 = get_or<double>(in, "kappa1", cp.kappa1);
+        cp.kappa2 = get_or<double>(in, "kappa2", cp.kappa2);
+        cp.rho = get_or<double>(in, "rho", cp.rho);
+        cp.c = get_or<double>(in, "c", cp.c);
+        cp.b = get_or<double>(in, "b", cp.b);
+        cp.phi_min = get_or<double>(in, "phi_min", cp.phi_min);
+        cp.knots = lsm_required<std::vector<double>>(in, "knots");
+        cp.lambdas = lsm_required<std::vector<double>>(in, "lambdas");
+        const rvx::model::CheyetteModel m(curve, cp);
+        mc::CheyetteSimOptions a;
+        a.steps_per_year = get_or<double>(in, "steps_per_year", a.steps_per_year);
+        mc::CheyetteSimOptions p = a;
+        p.rqmc_replicates = reps;
+        const auto reg = mc::simulate_cheyette(m, b.exercise_times, n_reg, seed, a);
+        const auto prc = mc::simulate_cheyette(m, b.exercise_times, n_prc, seed + 1, p);
+        low = mc::lsm_price(b, reg, prc, opt);
+        mc::CheyetteSimOptions g = a;
+        g.rng = mc::RngKind::Pseudo;
+        upper_gen = std::make_unique<mc::CheyetteGenerator>(m, g);
+    }
+
+    py::dict out;
+    out["model"] = model_name;
+    out["low"] = low.low;
+    out["low_se"] = low.low_se;
+    out["in_sample"] = low.in_sample;
+    out["in_sample_se"] = low.in_sample_se;
+    out["europeans"] = low.european;
+    out["europeans_se"] = low.european_se;
+    out["max_european"] = low.max_european;
+    out["argmax_european"] = low.argmax_european;
+    out["switch_premium"] = low.switch_premium;
+    out["switch_premium_se"] = low.switch_premium_se;
+    out["exercise_probability"] = low.exercise_probability;
+    out["expected_exercise_time"] = low.expected_exercise_time;
+    py::list dates;
+    for (const auto& d : low.dates) {
+        py::dict e;
+        e["time"] = d.time;
+        e["exercise_probability"] = d.exercise_probability;
+        e["itm_fraction"] = d.itm_fraction;
+        e["regression_fitted"] = d.regression_fitted;
+        e["regression_r2"] = d.regression_r2;
+        e["n_itm_regression"] = d.n_itm_regression;
+        e["critical_swap_rate"] = d.critical_swap_rate;
+        dates.append(e);
+    }
+    out["dates"] = dates;
+    if (get_or<bool>(in, "upper", true)) {
+        mc::LsmUpperOptions uo;
+        uo.n_outer = get_or<std::size_t>(in, "n_outer", uo.n_outer);
+        uo.n_inner = get_or<std::size_t>(in, "n_inner", uo.n_inner);
+        const auto u = mc::lsm_upper_bound(low, *upper_gen, seed + 2, uo);
+        out["upper"] = u.upper;
+        out["upper_se"] = u.upper_se;
+        out["gap"] = u.gap;
+        out["gap_se"] = u.gap_se;
+        out["outer_policy_value"] = u.outer_policy_value;
+        out["outer_policy_value_se"] = u.outer_policy_value_se;
+        out["n_outer"] = u.n_outer;
+        out["n_inner"] = u.n_inner;
+    }
+    return out;
+}
+
 } // namespace
 
 PYBIND11_MODULE(_rvx, m) {
@@ -359,4 +494,13 @@ PYBIND11_MODULE(_rvx, m) {
           "curve_times, curve_dfs, knots, lambdas, expiry, end; optional freq (1), kappa1 (0.03), kappa2 (0.6), rho (-0.6), c (0.8), b (0), phi_min "
           "(0.05), max_panel (1), strikes or offsets_bp (from the forward; default ATM). Output dict: forward, annuity, strikes, vols (absolute normal "
           "vols), prices (payer), skew, total_variance, gaussian_vol, centring_mu. Raises ValueError on invalid input.");
+
+    m.def("lsm_bermudan", &lsm_bermudan, py::arg("trade"),
+          "Longstaff-Schwartz Bermudan swaption (low-biased price on an independent pricing set, in-sample estimate, Andersen-Broadie upper bound, exercise "
+          "diagnostics) on LGM or 2-factor Cheyette paths. Input dict: curve_times, curve_dfs, model ('lgm' | 'cheyette'), exercise_times, end, strike; optional "
+          "freq (1), payer (True), notional (1); lgm: kappa, knots, zeta; cheyette: knots, lambdas, kappa1, kappa2, rho, c, b, phi_min, steps_per_year (24); options "
+          "n_regression_paths (16384), n_pricing_paths (16384), replicates (8), seed (1), degree (3), basis ('auto' | 'one_factor' | 'two_factor'), annuity (False), "
+          "upper (True), n_outer (500), n_inner (200). Output dict: low, low_se, in_sample, upper, upper_se, gap, gap_se, europeans, max_european, switch_premium, "
+          "exercise_probability, expected_exercise_time, dates (per exercise: exercise_probability, itm_fraction, regression_r2, critical_swap_rate, ...). Raises "
+          "ValueError on invalid input.");
 }

@@ -40,6 +40,9 @@ add_library(rvx STATIC
   src/model/cheyette_swaption.cpp
   src/mc/cheyette_simulator.cpp
   src/calib/cheyette_calibrator.cpp
+  src/mc/path_generator.cpp
+  src/mc/lsm.cpp
+  src/mc/lsm_upper.cpp
 )
 target_include_directories(rvx PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(rvx PUBLIC Eigen3::Eigen)
@@ -80,6 +83,9 @@ if(RVX_BUILD_TESTS)
     tests/test_model_cheyette_swaption.cpp
     tests/test_mc_cheyette.cpp
     tests/test_calib_cheyette.cpp
+    tests/test_mc_path_generator.cpp
+    tests/test_mc_lsm.cpp
+    tests/test_mc_lsm_upper.cpp
   )
   target_link_libraries(rvx_tests PRIVATE rvx GTest::gtest_main)
   target_compile_definitions(rvx_tests PRIVATE RVX_MARKET_DIR="${CMAKE_CURRENT_SOURCE_DIR}/market"
@@ -100,10 +106,11 @@ if(RVX_BUILD_PYTHON)
   endif()
 endif()
 
-# Phase 1 + 2 + 3 benchmarks: 24-cell SABR calibration (< 50 ms) and per-call formula costs; LGM calibration (< 2 ms), grid Bermudan (< 5 ms) and
-# 10,000 x 40 simulation (< 10 ms) budgets; Cheyette simulation (< 100 ms), approximate swaption (< 20 us) and 10nc1 calibration (< 50 ms).
-# bench_main.cpp runs bench_phase1 / bench_phase2 / bench_phase3 in order.
-add_executable(rvx_bench bench/bench_main.cpp bench/bench_phase1.cpp bench/bench_phase2.cpp bench/bench_phase3.cpp)
+# Phase 1 + 2 + 3 + 4 benchmarks: 24-cell SABR calibration (< 50 ms) and per-call formula costs; LGM calibration (< 2 ms), grid Bermudan (< 5 ms) and
+# 10,000 x 40 simulation (< 10 ms) budgets; Cheyette simulation (< 100 ms), approximate swaption (< 20 us) and 10nc1 calibration (< 50 ms); Longstaff-Schwartz 10nc1
+# on LGM (< 0.5 s) and Cheyette (< 3 s) with 2 x 50,000 paths and the Andersen-Broadie upper bound on LGM with the defaults (< 2 s).
+# bench_main.cpp runs bench_phase1 / bench_phase2 / bench_phase3 / bench_phase4 in order.
+add_executable(rvx_bench bench/bench_main.cpp bench/bench_phase1.cpp bench/bench_phase2.cpp bench/bench_phase3.cpp bench/bench_phase4.cpp)
 target_link_libraries(rvx_bench PRIVATE rvx)
 target_compile_definitions(rvx_bench PRIVATE RVX_MARKET_DIR="${CMAKE_CURRENT_SOURCE_DIR}/market")
 
@@ -127,3 +134,10 @@ add_executable(rvx_cheyette_demo examples/cheyette_demo.cpp)
 target_link_libraries(rvx_cheyette_demo PRIVATE rvx)
 target_compile_definitions(rvx_cheyette_demo PRIVATE RVX_MARKET_DIR="${CMAKE_CURRENT_SOURCE_DIR}/market"
                                                      RVX_RESULTS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/results")
+
+# Phase 4 demo: LGM grid vs Longstaff-Schwartz low price and Andersen-Broadie upper bound, and Bermudan prices under the calibrated 2-factor Cheyette and the Gaussian
+# 2-factor model for 10nc1 / 10nc2 / 10nc5 / 20nc5 payer and receiver at ATM and ATM +- 100 bp; writes results/lsm_bermudans.csv and lsm_exercise.csv.
+add_executable(rvx_lsm_demo examples/lsm_demo.cpp)
+target_link_libraries(rvx_lsm_demo PRIVATE rvx)
+target_compile_definitions(rvx_lsm_demo PRIVATE RVX_MARKET_DIR="${CMAKE_CURRENT_SOURCE_DIR}/market"
+                                                RVX_RESULTS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/results")
