@@ -1,0 +1,7 @@
+trade_id,source,kappa_star,kappa_rmse_star_bp,band_lo,band_hi,reserve,reserve_bp_of_notional,binding_variant,attr_kappa,attr_factor,attr_calibration,attr_mc,n_admitted_cheyette,data_support
+B 10nc2 payer ATM,synthetic,0.035684,1.000179,0.029994,0.041346,64884.99,6.4885,cheyette_r-0.3_k0.3,26643.65,34172.39,0.00,4068.96,1,nan
+B 10nc2 payer ATM,real,0.043996,3.015980,0.035723,0.052215,59682.62,5.9683,cheyette_r-0.3_k0.3,41614.21,14340.57,0.00,3727.84,1,0.220833
+B 20nc5 receiver ATM,synthetic,0.027114,2.604729,0.022249,0.031939,67971.15,6.7971,lgm_band_4,67971.15,0.00,0.00,0.00,3,nan
+B 20nc5 receiver ATM,real,0.012372,12.022729,0.012372,0.014347,8176.92,0.8177,lgm_band_1,8176.92,0.00,0.00,0.00,1,0.402222
+B 10nc5 payer ATM+100,synthetic,0.043838,0.328568,0.037173,0.050487,10936.06,1.0936,lgm_band_0,10936.06,0.00,0.00,0.00,0,nan
+B 10nc5 payer ATM+100,real,0.051780,3.203725,0.038074,0.065425,29606.19,2.9606,lgm_band_0,29606.19,0.00,0.00,0.00,0,0.033333

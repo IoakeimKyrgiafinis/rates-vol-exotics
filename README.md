@@ -16,7 +16,7 @@ justify?**
 | 4 | Longstaff-Schwartz Bermudan swaption engine on any path generator (LGM, Cheyette): regression basis, two-pass low-biased estimator, Andersen-Broadie dual upper bound, exercise boundary output; validated against the LGM grid | done |
 | 5 | Risk: bump-and-revalue engine through par curve -> cube -> calibration -> price: bucketed DV01 per par pillar, parallel DV01 and gamma, bucketed vega over the swaption grid, SABR rho / nu risk per cell, sticky-ATM / SABR-backbone / sticky-strike smile dynamics, recalibrated vs held-zeta DV01, Cheyette risk by LSM with CRN and a frozen rule, CSV report + SVG charts | done |
 | 6 | Model uncertainty: book valued under SABR-normal, LGM (ATM- and strike-calibrated), Cheyette 2F (parameter grid); divergence per trade, reserve sizing, vega-normalised desk limits, stress tests, markdown + SVG report | done |
-| 7 (optional) | Real smiles: Eris SOFR curve + DTCC public swaption trades (pipeline from Project 21) -> SABR fits and the reserve study on real data | planned |
+| 7 (optional) | Real smiles: Eris SOFR curve + DTCC public swaption trades (pipeline from Project 21, ACT/360 conversion, repeated-print merge) -> pooled SABR surface fit with gap filling and data support, and the Phase 6 reserve study on the real cube (20 vs 5 business days, synthetic vs real) | done |
 
 ## Build
 
@@ -468,6 +468,135 @@ The three Europeans are 0 at every delta. The 10nc2's band runs [0.0300, 0.0413]
 **The stress runs contain no Cheyette variant on this book**: only the default variant (rho -0.6 / kappa2 0.6) is priced again and the secondary-fit rule rejects it for all three Bermudans (RMSE 6.8 / 4.7 / 4.6 bp against references of 1.0 / 2.6 / 0.33), so the reduced set is the LGM side alone (band, grid, Atm) and the 32k gap to the full set is the 10nc2's admitted Cheyette variant. The stress says nothing about factor structure; it measures the LGM reserve: market stresses move it by -6% to +18%, and a +-0.02 shift of the desk kappa and its band moves it by less than 1% (the band shifts with the desk; the first version's +-36% came from a fixed Cheyette corner against a moving desk). The min / max ordering changes in 8 of the 30 scenario x Bermudan pairs (among LGM band / Atm variants). `reserve_stress.csv` has a `model_set` column and a `base (full set)` row so the two bases are not confused.
 
 Caveats. Synthetic fixture (a beta = 0 normal-SABR surface and a hand-made par curve), single curve: the numbers show the method, not a market. The reserve is a **desk** reserve (the cost of marking at the desk model instead of the most conservative admissible model of a finite set), not the regulatory prudent-valuation (AVA) calculation, which has further uncertainty classes and 90% confidence ranges. The model set is a grid (kappa within a fitted band, one Atm calibration, a (rho, kappa2) grid of one two-factor model with a linear skew, FixedSkew): models outside it are not reserved for. **The result rests on the secondary-fit rule**: a variant is kept only if its RMSE on the cube's 1y / 2y-tenor Europeans inside the strip's expiry range is within delta of the best variant's, so the reserve depends on delta (above) and on which instruments make up the secondary set (a different tenor or strike set admits different variants; the desk model and single-exercise trades are exempt from the rule). LGM variants are scored with the kappa fit's Atm metric (the RMSE of their own strike-matched calibration, which absorbs the smile of an off-ATM strike, is reported as `secondary_rmse_own_bp`: 3.9 bp for the 10nc5 + 100 desk against 0.33). Cheyette values are low-biased Longstaff-Schwartz prices with a rule-replicated s.e.; the 2 s.e. buffer does not cover the Euler bias (+0.1 to +0.5% for long Bermudans at 24 steps / year, Phase 4), and the AB gap rule is checked for the default Cheyette variant only, which the secondary-fit rule rejects on the book's Bermudans, so none of the admitted Cheyette variants has an AB check. **Cost control**: the stress runs price only the default Cheyette variant (see above: none on this book); the structure table and the book use the full set (admitted variants priced only). The demo takes about 5 minutes on all threads.
+
+## Phase 7: The Phase 6 reserve study on real data (Eris SOFR curve, DTCC swaption trades)
+
+What is in it (spec in `docs/specs/phase-7-real-data.md`). The question: do the Phase 6 conclusions survive when the cube is built from real market data instead of a synthetic fixture? The curve is the Eris Futures USD SOFR end-of-day discount factors of 2026-11-20; the smile data are the public DTCC dissemination trades of the 20 business days up to that date (and of the last 5 for the robustness run). The data are thin, so the cube the reserve study runs on is a *fit* and mostly a *fill*, and this phase reports how little of it is observed and how much the answers depend on the fill.
+
+- `python/rvx_data/` (standard library only): `rvx_download.py`, `rvx_eris_curve.py`, `rvx_dtcc_swaptions.py` (copies of the Project 21 pipeline with its filter steps and real-layout docstrings, plus the Phase 7 steps g3b and g5; the implied normal vol is a stdlib bisection on the Bachelier time value), `seed_cache.py` (copies the raw files cached by Project 21 into the gitignored `data/`, never downloads), `make_sofr_par_curve.py`; the Python tests (`python/rvx_data/tests/`, 80 tests) pass. Committed derived inputs, with the filter counts in the header comments: `market/real/sofr_par_2026-11-20.csv` (carries `# coupon_freq: 1`) and `market/real/swaption_trades_2026-11-20_{20d,5d}.csv`.
+- `ParCurveQuotes::coupon_freq` / `MarketStateOptions::coupon_freq` (default 2, existing behaviour unchanged): the par curve is bootstrapped with annual coupons.
+- `rvx/market/swaption_trades.hpp`: `load_swaption_trades_csv`. `rvx/calib/sabr_surface_fit.hpp`: `fit_sabr_surface` (a free ATM normal vol per **observed** cell, one smile pooled across cells, rho(T) = rho0 + rho1 ln T, nu(T) = nu0 T^-gamma, beta 0, joint bounded LM with a Huber loss of 10 bp, weight sqrt(notional) capped at its 90th percentile; **multi-start**: 12 deterministic grid starts gamma {0.1, 0.5, 0.9} x rho0 {-0.4, 0} x nu0 {0.3, 0.8} plus the default guess, lowest final cost wins, and the result reports how many starts reach it and the second-best distinct minimum), `fill_atm_gaps` with `FillRule {Spec, Nearest, Idw}` (spec: along tenor, linear in ln tenor and flat outside, only in expiry rows with >= 2 observed cells; then along expiry, linear in ln T and flat outside, in every tenor column from those rows plus the observed cells of the single-observed rows; a third pass along tenor if no row has two observed cells; `Nearest` / `Idw` exist to measure the fill dependence), `build_real_cube`, `data_support` (the share of a Bermudan strip's interpolation weight that lands on observed cells), `surface_fit_stats` (median / p90 |residual|, gross prints, flat-ATM-per-cell baseline), per-cell diagnostic fits with the Phase 1 calibrator.
+- `rvx_real_reserve_demo` runs the Phase 6 chain unchanged on the real cube (no structure-limit table) and adds the fill sensitivity; `python/run_real_report.py` writes `results/real/real_report.md` and SVGs (cube heatmap observed vs filled, smiles of the six best-populated cells, residuals vs moneyness, kappa RMSE curves). Outputs in `results/real/`: the Phase 6 CSV set (`reserve_models`, `reserve_trades`, `reserve_book`, `reserve_stress`, `reserve_delta_sensitivity`, `kappa_implied`) plus `real_cube.csv`, `real_fit_trades.csv` (with a `gross` flag for |residual| > 50 bp), `real_support.csv`, `real_robustness.csv` (with attribution and admitted counts for both windows), `real_fill_sensitivity.csv`, `real_vs_synthetic.csv`, `real_smiles.csv`, `real_fit_summary.csv`, `real_cell_diagnostics.csv`, `real_curve_check.csv` (and `_5d` versions of the cube and diagnostics).
+
+Run it:
+
+```bash
+python python/rvx_data/seed_cache.py                      # raw files of Project 21 -> data/ (no download); then, offline:
+python python/rvx_data/make_sofr_par_curve.py --date 2026-11-20
+python python/rvx_data/rvx_dtcc_swaptions.py --offline --date 2026-11-20 --days 20 --max-moneyness-bp 200 --vol-band 2   # and --days 5
+./build/rvx_real_reserve_demo.exe                         # 101 s on all threads (book 14 s, stress 2 s, delta sensitivity 49 s, 5-day window 17 s, fill sensitivity 19 s; prints progress; --quick = small path counts, ~8 s); deterministic
+C:/msys64/ucrt64/bin/python.exe python/run_real_report.py # results/real/real_report.md + SVGs
+```
+
+### What the numbers say (real market, 2026-11-20, Release; 100m notional per position)
+
+**Data** (trades per filter step; the steps a..g4 are the Project 21 pipeline, `g3b` and `g5` are Phase 7 additions below, `h2` replaces the ATM filter by a +-200 bp window, `i2` is the vol band within a factor 2 of the in-grid median):
+
+| step | 20 business days | 5 business days |
+|---|---|---|
+| all rows in the pooled DTCC files | 446,226 | 113,303 |
+| a USD European swaption on fixed-vs-SOFR OIS | 12,066 | 3,361 |
+| b actions (EROR / TERM / superseded / lifecycle) | 6,120 | 1,577 |
+| c package / allocation / block flags | 2,890 | 736 |
+| d strike, premium, notional, expiry, maturity present | 1,345 | 382 |
+| e premium in USD, 0 < p < 0.2 | 1,164 | 345 |
+| f option type known | 1,060 | 327 |
+| g2 slices of one event merged (summed notional) | 1,028 | 320 |
+| g3 payer + receiver pair -> straddle | 892 | 286 |
+| g3b straddle at 1.6 - 2.5x its cell's vanilla vol dropped (new) | 882 | 285 |
+| g4 vanilla implied vol defined | 831 | 272 |
+| g5 repeated prints of one block merged | 589 | 132 |
+| h2 \|K - F\| <= 200 bp | 581 | 130 |
+| i2 vol band | **537** (203 payers, 221 receivers, 113 straddles; 85 capped) | **119** (45 / 44 / 30; 24 capped) |
+
+Three corrections to the first version of the pipeline are in these numbers (first version: 20d 797 after g4, 788 after h2, 725 final; 5d 273 / 270 / 258). (1) **Day count.** Real SOFR OIS fixed legs accrue annual ACT/360, the library prices with tau = 1 on an ACT/365F curve. Every trade is converted exactly: with c = 365/360, A360 = c A365 and F360 = F365 / c, the market vol is the implied vol of the premium on (F360, A360) at the quoted strike K, and the trade is written as K' = cK, F365, A365, sigma' = c sigma360 (same price; the identity follows from the degree-1 homogeneity of the Bachelier price and is tested to 1e-14). Without it the strikes sat about 6 bp below the model forward: the median moneyness of the 20d file was -6.0 bp and is now -0.96 bp (5d: -5.4 bp, now +1.54 bp), and the share of in-the-money vanillas priced below intrinsic fell from about 29% to about 15%. (2) **Repeated prints (g5).** On 2026-11-19 groups of 13 - 27 trades share execution date, expiry, maturity, strike, type and the premium per notional (to about 1e-4 relative) but are reported as allocations of 2m - 160m at different timestamps, which g2 does not merge: 166 of the 273 trades of the 5-day window came from that one day. They are clustered (premium within 3e-4 relative, single linkage; any tolerance from 1e-4 to 1e-3 gives the same clusters) into one trade each with the summed notional, the notional-weighted mean premium and the vol re-implied. (3) **Doubled straddles (g3b).** Some reporters give the full straddle premium on each leg (every paired straddle has exactly equal leg premia) and g3 sums the legs, so such a pair prices at about twice the vol. A straddle at 1.6 - 2.5 times the notional-weighted median vanilla vol of its grid cell (cells with >= 3 vanillas; otherwise its expiry bucket, same minimum; otherwise unchecked) is flagged `straddle_doubled` and dropped, not halved: which convention a reporter used cannot be told. It dropped 10 straddles of the 20-day window and 1 of the 5-day window; 59 and 9 straddles had no reference and are kept unchecked.
+
+**Curve.** Annual-coupon single-curve SOFR par rates (tau = 1, ACT/365F, from the Eris discount factors): 1y 4.514%, 2y 4.519%, 5y 4.467%, 10y 4.576%, 30y 4.716%. The bootstrapped curve against the Eris zero rates (continuous, monthly from 0.5y to 30y): max difference **0.33 bp at the par pillars** and 1.75 bp between the pillars (linear interpolation of par yields between pillars against a daily curve).
+
+**Observed cells and the fit.** Of the 537 trades 314 fall in a cell of the grid {0.25 .. 10y} x {1, 2, 5, 10, 20, 30y} (194 are outside every expiry window, 29 outside every tenor window); **27 of the 48 cells are observed** (>= 3 trades with one within +-50 bp), 303 trades enter the fit and 11 sit in non-observed cells. Of the 21 filled cells 7 are interpolated and 14 rest on (partly) flat extrapolation. **Multi-start:** 13 starts, none failed, 11 end within 1e-6 relative of the best cost 47,355; the next distinct minimum (cost 51,790, +9.4%) has gamma 0 (rho0 -0.076, rho1 0.111, nu0 0.597). The winner converges in 19 iterations and is interior: pooled rho0 -0.077, rho1 0.078, nu0 0.661, gamma 0.556, i.e. rho / nu of -0.08 / 0.661 at 1y, 0.05 / 0.270 at 5y, 0.10 / 0.184 at 10y; weighted residual RMSE 17.3 bp. (In the 5-day window all 13 starts end at one minimum, with gamma on its upper bound 1.)
+
+**Fit quality: outlier-dominated, and the smile is weakly identified.** Median |residual| 5.3 bp, 90th percentile 24.1 bp, but **13 gross prints (|residual| > 50 bp) carry 55% of the weighted sum of squares**; without them the weighted RMSE is 11.8 bp (17.3 bp with them). Six of the 13 sit in the 3m x 20y cell, where one 150m payer at 177 bp (weight proportional to notional) sets the level at 172 bp against five prints of 20 - 28m at 83 - 96 bp (+77 to +89 bp of residual) and a 2m wing print: the fit follows the notional, as designed, and the cell is driven by one print. The flat-ATM-per-cell baseline (each observed cell fitted with its level only, no smile: rho = nu = 0, so the beta-0 vol is constant; same Huber loss and weights) has a weighted RMSE of **18.4 bp against 17.3 bp for the pooled smile**: the smile buys 1.1 bp over a level per cell. (5-day window: median 3.8 bp, p90 23.9 bp, 2 gross prints with 15% of the SSE, RMSE 13.8 bp without them, flat baseline 15.1 vs 14.9 bp.) The independent per-cell fits (the four cells with >= 20 trades) agree with the pooled smile for the three 1y cells (rho -0.006, 0.052, -0.030 and nu 0.61, 0.69, 0.59 against pooled rho of about -0.08 and nu of 0.66 - 0.70, cell RMSEs 4, 9, 8 bp) and hit both bounds for the 3m x 10y cell (rho -0.999, nu 1e-4 against pooled -0.18 / 1.42). A trade is priced with its cell's ATM vol at its own expiry (bucket windows reach +-33% of the node at 3m) and the cell level is not corrected for that spread; residual by distance: the 60 used trades with |ln(T / node)| > 0.05 have a weighted RMSE of 16.8 bp, the 243 within it 17.4 bp, so the spread of expiries explains little of the residual here.
+
+**Data support** (share of the strip's interpolation weight on observed cells): the three Europeans 100%; B 5nc1 58%, B 20nc5 40%, B 10nc2 22%, B 10nc5 receiver and B 10nc5 + 100 payer **3%**.
+
+**Market-implied kappa** on the real cube (Atm strip calibration; no kappa-fit flag): 5nc1 0.0794 [0.0652, 0.0935], 10nc2 0.0440 [0.0357, 0.0522], 10nc5 0.0518 [0.0381, 0.0654] (one fit for the receiver and the payer + 100), 20nc5 0.0124 [0.0124, 0.0143]; RMSE* 1.8 / 3.0 / 3.2 / 12.0 bp (the fitted cube's 1y / 2y-tenor Europeans do not sit on an LGM at any kappa; synthetic cube 0.3 - 2.6 bp), RMSE range over the scanned kappa 11.3 / 32.8 / 17.5 / 89.1 bp; the 20nc5 band is a sliver with kappa* on its lower edge (RMSE* 12 bp: the cube is far from any LGM on that strip).
+
+**Fill sensitivity** (`real_fill_sensitivity.csv`; the same observed cells and pooled smile, the rest of the cube filled by the spec rule, by the nearest observed cell in (ln T, ln tenor), or by inverse-distance^2 weighting; `*` = kappa* outside the spec-fill band):
+
+| Bermudan (data support) | spec kappa* [band], RMSE*, reserve | nearest kappa*, RMSE*, reserve | idw kappa*, RMSE*, reserve | verdict basis |
+|---|---|---|---|---|
+| B 5nc1 payer ATM (58%) | 0.0794 [0.0652, 0.0935], 1.79, 10,851 | 0.0727, 1.91, 11,208 | 0.0800, 2.07, 11,544 | **counts** |
+| B 10nc2 payer ATM (22%) | 0.0440 [0.0357, 0.0522], 3.02, 59,683 | 0.0522*, 2.95, 40,837 | 0.0454, 2.28, 36,720 | fill-dependent, not used |
+| B 10nc5 receiver ATM (3%) | 0.0518 [0.0381, 0.0654], 3.20, 28,434 | 0.0675*, 2.54, 25,468 | 0.0539, 1.64, 21,132 | low support, not used |
+| B 20nc5 receiver ATM (40%) | 0.0124 [0.0124, 0.0143], 12.02, 8,177 | 0.0515*, 30.0, undefined | 0.0037*, 12.06, 20,101 | fill-dependent, not used |
+| B 10nc5 payer ATM + 100 (3%) | 0.0518 [0.0381, 0.0654], 3.20, 29,606 | 0.0675*, 2.54, 26,025 | 0.0539, 1.64, 21,901 | low support, not used |
+
+The reserve moves by a factor of up to 2.5 with the fill (20nc5: 8,177 against 20,101; 10nc2: 59,683 against 36,720 - 40,837) and kappa* leaves its spec-fill band for 4 of the 5 Bermudans under at least one alternative. **Verdict basis (rule fixed before the run):** a Bermudan counts for the held / not held verdicts only if its data support is >= 20% AND its kappa* under both alternative fills stays inside its spec-fill band; the others are *fill-dependent, not used* or *low support, not used*. Only B 5nc1 counts in the 20-day window and none in the 5-day window (data support 0 - 26%; under the nearest fill the 5-day 20nc5 has no feasible kappa on the grid).
+
+**Reserve** (currency units, position level; k_se = 2; raw = the model's own prices):
+
+| trade | qty | data support | reserve | bp of notional | raw reserve | binding variant | kappa band / factor-skew / calibration / MC | Cheyette variants admitted |
+|---|---|---|---|---|---|---|---|---|
+| E 1y10y payer ATM | +1 | 100% | 0 | 0 | 4,102 | | | exempt |
+| E 2y10y receiver ATM | -1 | 100% | 0 | 0 | 4,213 | | | exempt |
+| E 1y5y payer ATM | +1 | 100% | 0 | 0 | 3,758 | | | exempt |
+| B 5nc1 payer ATM | +1 | 58% | 10,851 | 1.1 | 10,851 | LGM band (lgm_band_0) | 10,851 / 0 / 0 / 0 | 0 of 10 |
+| B 10nc2 payer ATM | +1 | 22% | 59,683 | 6.0 | 66,454 | Cheyette rho -0.3 / kappa2 0.3 | 41,614 / 14,341 / 0 / 3,728 | 1 of 10 |
+| B 10nc5 receiver ATM | -1 | 3% | 28,434 | 2.8 | 28,434 | LGM band (lgm_band_4) | 28,434 / 0 / 0 / 0 | 0 of 10 |
+| B 20nc5 receiver ATM | -1 | 40% | 8,177 | 0.8 | 8,177 | LGM band (lgm_band_1) | 8,177 / 0 / 0 / 0 | 1 of 10 |
+| B 10nc5 payer ATM + 100 | +1 | 3% | 29,606 | 3.0 | 31,164 | LGM band (lgm_band_0) | 29,606 / 0 / 0 / 0 | 0 of 10 |
+
+**Book reserve 136,751** (sum, no netting) = 3.3% of the book's |net PV| (-4.17m; 0.39% of the gross PV 35.4m), 9.0 bp of parallel vol (book vega -15,283 per bp); the netted alternative (every variant applied to the whole book jointly, `lgm_band_0`, 4 candidates) is 53,540 (**60.8% diversification**). Attribution of the sum: kappa band 118,682 (87%), factor / skew 14,341, calibration 0, MC buffer 3,728. No trade is above the 2 bp score threshold (largest 1.19 bp, 10nc2); the top-3 trades hold 86% of the reserve. The Europeans reserve 0 at every delta (single-exercise: the normalised value is the cube price for every model); raw they would reserve 3.8 - 4.2k each, from the models' own calibration error.
+
+**Sensitivity to delta** (reserve, admitted alternatives in brackets):
+
+| trade | delta = 0.5 bp | delta = 2 bp | delta = 5 bp |
+|---|---|---|---|
+| B 5nc1 payer ATM | 10,851 (6) | 25,427 (7) | 52,508 (9) |
+| B 10nc2 payer ATM | 59,683 (7) | 117,689 (8) | 172,764 (9) |
+| B 10nc5 receiver ATM | 28,434 (6) | 62,605 (9) | 114,919 (13) |
+| B 20nc5 receiver ATM | 8,177 (4) | 88,955 (9) | 198,342 (12) |
+| B 10nc5 payer ATM + 100 | 29,606 (6) | 65,775 (9) | 122,510 (13) |
+| **Book (sum)** | **136,751** | **360,452** | **661,044** |
+
+**Stress** (Phase 6 scenario set, unchanged; reduced model set, base reserve 118,682 against 136,751 for the full set; P&L under the desk model): parallel ATM vol +20 / -20 bp: P&L -142k / +176k, reserve 139,562 / 107,824 (+20.9k / -10.9k); kappa +0.02 / -0.02: -222k / +197k, 144,391 / 110,689 (+25.7k / -8.0k); smile nu x0.5 / x1.5: reserve 110,163 / 127,407; rho +0.2 / -0.2: 111,235 / 109,737; steepener / flattener: 111,505 / 137,811. As in Phase 6 the stress prices only the default Cheyette variant (rho -0.6 / kappa2 0.6), which the secondary-fit rule rejects for all five Bermudans (secondary RMSE 7.0 - 13.6 bp against references of 1.8 - 11.7 bp), so the stress reserve is an LGM reserve (the Phase 6 Low carried forward); the model ordering changes for 20nc5 in every scenario and for 10nc2 under vol +20.
+
+**20 vs 5 business days** (same curve, same book; the 5-day fit has 11 observed cells and 58 trades, 6 interpolated and 31 extrapolated cells; pooled rho0 / rho1 / nu0 / gamma -0.182 / -0.123 / 0.315 / 1.000, weighted RMSE 14.9 bp; Bermudan data support 0 - 26%):
+
+| trade | kappa* 20d | band 20d | reserve 20d | kappa* 5d | band 5d | reserve 5d | admitted Cheyette 20d / 5d |
+|---|---|---|---|---|---|---|---|
+| B 5nc1 payer ATM | 0.0794 | [0.0652, 0.0935] | 10,851 | -0.0175 | [-0.0333, -0.0017] | 11,971 | 0 / 3 |
+| B 10nc2 payer ATM | 0.0440 | [0.0357, 0.0522] | 59,683 | -0.0088 | [-0.0184, 0.0006] | 51,506 | 1 / 0 |
+| B 10nc5 receiver ATM | 0.0518 | [0.0381, 0.0654] | 28,434 | -0.0318 | [-0.0399, -0.0238] | 16,534 | 0 / 1 |
+| B 20nc5 receiver ATM | 0.0124 | [0.0124, 0.0143] | 8,177 | 0.0050 | [0.0010, 0.0062] | 0 | 1 / 1 |
+| B 10nc5 payer ATM + 100 | 0.0518 | [0.0381, 0.0654] | 29,606 | -0.0318 | [-0.0399, -0.0238] | 25,256 | 0 / 1 |
+| **Book (sum / netted)** | | | 136,751 / 53,540 | | | 105,267 / 0 | |
+
+kappa* of the 5-day window lies outside the 20-day band for all five Bermudans (5nc1 0.079 -> -0.018; the 20d kappa* is positive, the 5d one negative for four of them) and the book reserve is 23% lower (105,267 against 136,751), while individual reserves move by -42% .. +10% (20nc5: 8,177 -> 0). The two windows disagree on kappa* by several band widths; with 11 observed cells the 5-day strips lie mostly on filled cells (data support 0 - 26%), and its 20nc5 reserve is 0 (the desk model is the most conservative admitted variant). The 20-day window mixes four weeks of level drift into the cell vols (each trade is priced on the curve of its own execution date); the 5-day window has too few trades per cell. kappa* is therefore not stable to the pooling window, and the reserve levels are of the same order only.
+
+**Synthetic vs real** (the three comparison Bermudans; synthetic = Phase 6 fixture cube and its committed results; strikes ATM of the respective curve):
+
+| trade | market | kappa* | RMSE* bp | band | reserve | binding variant | kappa / factor / calib / MC | Cheyette admitted |
+|---|---|---|---|---|---|---|---|---|
+| B 10nc2 payer ATM | synthetic | 0.0357 | 1.00 | [0.0300, 0.0413] | 64,885 | Cheyette rho -0.3 / kappa2 0.3 | 26,644 / 34,172 / 0 / 4,069 | 1 |
+| | real | 0.0440 | 3.02 | [0.0357, 0.0522] | 59,683 | Cheyette rho -0.3 / kappa2 0.3 | 41,614 / 14,341 / 0 / 3,728 | 1 |
+| B 20nc5 receiver ATM | synthetic | 0.0271 | 2.60 | [0.0222, 0.0319] | 67,971 | top of the LGM kappa band | 67,971 / 0 / 0 / 0 | 3 |
+| | real | 0.0124 | 12.02 | [0.0124, 0.0143] | 8,177 | LGM band (lgm_band_1) | 8,177 / 0 / 0 / 0 | 1 |
+| B 10nc5 payer ATM + 100 | synthetic | 0.0438 | 0.33 | [0.0372, 0.0505] | 10,936 | bottom of the LGM kappa band | 10,936 / 0 / 0 / 0 | 0 |
+| | real | 0.0518 | 3.20 | [0.0381, 0.0654] | 29,606 | LGM band (lgm_band_0) | 29,606 / 0 / 0 / 0 | 0 |
+
+Phase 6 conclusions on the real market (rules in `python/run_real_report.py`, fixed before the run; drawn on the Bermudans that count under the verdict basis above: 5nc1 in the 20-day window, none in the 5-day window):
+
+| conclusion | rule | real, 20 days | real, 5 days | Phase 6 | verdict (20d / 5d) |
+|---|---|---|---|---|---|
+| (a) kappa uncertainty dominates the Bermudan reserve | kappa-band share >= 50% | 100% on 5nc1 (87% on all five) | no Bermudan counts (94% on all five) | 73% | **held** / not testable |
+| (b) most Cheyette variants fail the secondary-fit rule | fewer than 50% of the 10 admitted | 0 of 10 on 5nc1 (2 of 50 on all five) | no Bermudan counts (6 of 50 on all five) | 4 of 30 | **held** / not testable |
+| (c) the normalised spread is far below the raw one | normalised <= 50% of raw spread | Bermudans: 5nc1 100% (2.2 vs 2.2 bp), all five 90%; Europeans 0 vs 0.38 bp | not evaluated | 68%: **the 50% rule fails on the synthetic numbers too** | **not held** for Bermudans (true for Europeans by construction) |
+| (d) netting diversifies the book reserve strongly | 1 - netted / sum >= 50% | 60.8% | not evaluated | 78.7% | **held** |
+
+(a) and (b) are drawn on one Bermudan (5nc1, support 58%, kappa* insensitive to the fill) and are therefore weak evidence: the other four have a kappa band that is either a statement about the fill (10nc5 at 3% support) or decided by it (10nc2, 20nc5); on all five Bermudans (a) is 87% and (b) 2 of 50, in line with the verdicts. (c) does not hold on the Bermudans, there or here: normalisation removes the European calibration error, not the switch / kappa uncertainty (at the reserve level the normalised book reserve is 87% of the raw one on the real cube, 69% on the fixture). (d) is a statement about a long / short book with four joint candidates, a coarse number, and weaker than the 79% of the fixture.
+
+Caveats. The public DTCC dissemination is a **sample** of the market: notionals are capped, block trades are excluded, there is no dealer id or bid / ask, and premia are trade prices, not mids. About 15% of in-the-money vanilla trades still price below intrinsic and are dropped; **this biases the kept in-the-money vols upward** (the dropped prints are the low ones), so the in-the-money wing and the levels of cells fitted with such trades lean high. Four weeks of trades are pooled, each priced on the curve of its own execution date; one single curve (OIS discount = SOFR projection), beta 0, one smile pooled across cells (rho(T), nu(T)), the ATM level is the only per-cell freedom; 21 of 48 cells are filled and the fill is a modelling choice (see the fill sensitivity: the reserve of a Bermudan can move by a factor of 2.5 with it), so the reserve of a strip with low data support is a statement about the fit. A trade is priced with its cell's ATM vol at its own expiry, the cell level is not corrected for the spread of expiries inside a bucket. The fit is outlier-dominated (13 gross prints carry 55% of the weighted SSE; RMSE 11.8 bp without them, 17.3 bp with them) and the pooled smile adds only 1.1 bp over a flat level per cell, and the Phase 6 secondary set is read off that cube, so RMSE* and the kappa band measure the fitted cube's distance from an LGM as much as the market's own mean reversion. Cheyette values are Longstaff-Schwartz lows with Euler bias, the Andersen-Broadie gap is computed for the default variant only, and the stress prices the default variant only (Phase 6 caveats).
 
 ## Provenance
 

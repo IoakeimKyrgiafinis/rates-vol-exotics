@@ -49,12 +49,60 @@ std::vector<std::vector<double>> read_numeric_csv(const std::string& path, std::
 
 } // namespace
 
+namespace {
+
+// The `# coupon_freq: N` (or `= N`) directive of a par curve CSV, or `fallback` when the file has none.
+int scan_coupon_freq(const std::string& path, int fallback) {
+    std::ifstream in(path);
+    if (!in) throw std::invalid_argument("Cannot open market data file: " + path);
+    const auto strip = [](const std::string& s) {
+        const auto a = s.find_first_not_of(" \t");
+        if (a == std::string::npos) return std::string();
+        return s.substr(a, s.find_last_not_of(" \t") - a + 1);
+    };
+    const std::string key = "coupon_freq";
+    int found = fallback;
+    int found_line = 0;
+    std::string line;
+    int line_no = 0;
+    while (std::getline(in, line)) {
+        ++line_no;
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        const auto first = line.find_first_not_of(" \t");
+        if (first == std::string::npos || line[first] != '#') continue;
+        const std::string body = strip(line.substr(first + 1));
+        if (body.compare(0, key.size(), key) != 0) continue;
+        std::string rest = strip(body.substr(key.size()));
+        if (rest.empty() || (rest[0] != ':' && rest[0] != '=')) continue; // free text that merely starts with the word
+        rest = strip(rest.substr(1));
+        const auto where = path + ":" + std::to_string(line_no) + ": ";
+        int value = 0;
+        try {
+            std::size_t pos = 0;
+            value = std::stoi(rest, &pos);
+            if (pos != rest.size()) throw std::invalid_argument("trailing");
+        } catch (const std::exception&) {
+            throw std::invalid_argument(where + "coupon_freq must be an integer in [1, 12]: '" + rest + "'");
+        }
+        if (value < 1 || value > 12)
+            throw std::invalid_argument(where + "coupon_freq must be an integer in [1, 12]: '" + rest + "'");
+        if (found_line != 0)
+            throw std::invalid_argument(where + "coupon_freq is given twice (first on line " + std::to_string(found_line) + ")");
+        found = value;
+        found_line = line_no;
+    }
+    return found;
+}
+
+} // namespace
+
 ParCurveQuotes load_par_curve_csv(const std::string& path) {
     ParCurveQuotes q;
     for (const auto& r : read_numeric_csv(path, 2)) {
         q.tenors.push_back(r[0]);
         q.par_yields.push_back(r[1]);
     }
+    q.coupon_freq = scan_coupon_freq(path, q.coupon_freq);
     return q;
 }
 

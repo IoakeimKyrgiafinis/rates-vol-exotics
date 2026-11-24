@@ -55,8 +55,12 @@ struct RebaseReport {
 [[nodiscard]] vol::SabrCube rebase_cube(const vol::SabrCube& base, const curve::DiscountCurve& new_curve, SmileDynamics dynamics,
                                         const RebaseOptions& options = {}, RebaseReport* report = nullptr);
 
+// coupon_freq is the par-curve bootstrap coupon frequency (as bootstrap_par_curve). The frequency of a market normally travels with its quotes
+// (market::ParCurveQuotes::coupon_freq, read from the par curve CSV); this field is the older way to set it. Both default to 2: a non-default one
+// wins, and two different non-default ones are a contradiction (std::invalid_argument). After construction par().coupon_freq and
+// options().coupon_freq both hold the frequency in use, which every (re-)bootstrap, bumped scenarios included, applies.
 struct MarketStateOptions {
-    int coupon_freq{2};  // par-curve bootstrap coupon frequency (as bootstrap_par_curve)
+    int coupon_freq{2};
     RebaseOptions rebase{};
 };
 

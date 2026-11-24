@@ -132,10 +132,24 @@ vol::SabrCube rebase_cube(const vol::SabrCube& base, const curve::DiscountCurve&
 
 namespace {
 
-vol::SabrCube build_cube(const market::ParCurveQuotes& par, std::vector<vol::SabrCubeCell> cells, int fixed_freq, int coupon_freq) {
+// The coupon frequency in use: ParCurveQuotes::coupon_freq and MarketStateOptions::coupon_freq both default to 2; a non-default one wins.
+market::ParCurveQuotes with_coupon_freq(market::ParCurveQuotes par, int option_freq) {
+    if (par.coupon_freq != 2 && option_freq != 2 && par.coupon_freq != option_freq)
+        bad("MarketState: par.coupon_freq (" + std::to_string(par.coupon_freq) + ") and options.coupon_freq (" + std::to_string(option_freq) +
+            ") disagree.");
+    if (par.coupon_freq == 2) par.coupon_freq = option_freq;
+    return par;
+}
+
+MarketStateOptions with_coupon_freq(MarketStateOptions options, int freq) {
+    options.coupon_freq = freq;
+    return options;
+}
+
+vol::SabrCube build_cube(const market::ParCurveQuotes& par, std::vector<vol::SabrCubeCell> cells, int fixed_freq) {
     if (par.tenors.size() != par.par_yields.size()) bad("MarketState: par tenors and par_yields must have the same size.");
     if (par.tenors.empty()) bad("MarketState: no par quotes.");
-    return vol::SabrCube(curve::bootstrap_par_curve(par.tenors, par.par_yields, coupon_freq), std::move(cells), fixed_freq);
+    return vol::SabrCube(curve::bootstrap_par_curve(par.tenors, par.par_yields, par.coupon_freq), std::move(cells), fixed_freq);
 }
 
 void check_finite(double h, const char* who) {
@@ -146,8 +160,8 @@ void check_finite(double h, const char* who) {
 
 MarketState::MarketState(market::ParCurveQuotes par, std::vector<vol::SabrCubeCell> cells, SmileDynamics dynamics, int fixed_freq,
                          MarketStateOptions options)
-    : par_(std::move(par)), cube_(build_cube(par_, std::move(cells), fixed_freq, options.coupon_freq)), dynamics_(dynamics),
-      options_(std::move(options)) {}
+    : par_(with_coupon_freq(std::move(par), options.coupon_freq)), cube_(build_cube(par_, std::move(cells), fixed_freq)), dynamics_(dynamics),
+      options_(with_coupon_freq(std::move(options), par_.coupon_freq)) {}
 
 MarketState::MarketState(market::ParCurveQuotes par, vol::SabrCube cube, SmileDynamics dynamics, MarketStateOptions options, RebaseReport report)
     : par_(std::move(par)), cube_(std::move(cube)), dynamics_(dynamics), options_(std::move(options)), report_(std::move(report)) {}
@@ -157,7 +171,7 @@ MarketState MarketState::with_dynamics(SmileDynamics d) const { return MarketSta
 MarketState MarketState::with_cube(vol::SabrCube cube) const { return MarketState(par_, std::move(cube), dynamics_, options_, RebaseReport{}); }
 
 MarketState MarketState::from_par(market::ParCurveQuotes par) const {
-    const curve::DiscountCurve c = curve::bootstrap_par_curve(par.tenors, par.par_yields, options_.coupon_freq);
+    const curve::DiscountCurve c = curve::bootstrap_par_curve(par.tenors, par.par_yields, par.coupon_freq);
     RebaseReport rep;
     vol::SabrCube cube = rebase_cube(cube_, c, dynamics_, options_.rebase, &rep);
     return MarketState(std::move(par), std::move(cube), dynamics_, options_, std::move(rep));

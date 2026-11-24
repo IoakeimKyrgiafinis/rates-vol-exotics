@@ -250,3 +250,41 @@ stress P&L reproduced independently; thread determinism confirmed):
 20nc5 / 10nc5+100 = 0.0357 / 0.0271 / 0.0438; reserves 64,885 / 67,971 / 10,936; book 143,792
 (first version 626,756), netted 30,581; attribution kappa 73% / factor 24% / MC 2.8%; delta
 sensitivity book 143,792 / 293,453 / 551,963 at 0.5 / 2 / 5 bp; no score above 2 bp vol.
+
+## Phase 7: Real data — Eris SOFR curve, DTCC swaption smiles, reserve on a real cube (2026-11-25)
+
+**Built**: `python/rvx_data/` (Project 21 Eris / DTCC pipeline copied, stdlib Bachelier inversion,
+`--offline`, all-moneyness stage, ACT/360 -> model-convention conversion K' = cK, sigma' = c sigma,
+c = 365/360, g5 repeat-block collapse, g3b doubled-straddle drop, seed_cache from Project 21);
+committed derived inputs `market/real/` (SOFR par curve 2026-11-20, cleaned trades 20d / 5d);
+`ParCurveQuotes::coupon_freq` (`# coupon_freq:` directive, precedence with MarketStateOptions);
+`rvx/market/swaption_trades.hpp`; `rvx/calib/sabr_surface_fit.hpp` (pooled smile rho(T), nu(T)
+with per-cell ATM, Huber LM, multi-start, gap fill with `FillRule {Spec, Nearest, Idw}`, data
+support, fit statistics); `rvx_real_reserve_demo` (~100 s), `python/run_real_report.py`.
+
+**Implementation decisions**: day-count conversion (raw forward was 6 bp off, below-intrinsic
+share fell 29% -> 15%); repeat prints merged on (date, expiry, maturity, strike, type) with premium
+within 3e-4 relative, notional summed; LM was already generic (optimize.hpp), spec premise wrong.
+
+**Review** (curve, conversion, g5, data support, reserves and verdict arithmetic reproduced;
+outputs byte-identical across threads and reruns; Phase 1-6 outputs unchanged):
+- H1 the pooled fit stopped in a local minimum (gamma on its bound; 5d result flipped). **Fixed**:
+  13-start grid, best cost kept, second minimum reported.
+- M1 "22 bp RMSE" was outlier-dominated, incl. straddles reported with the full premium per leg
+  (doubled when summed). **Fixed**: g3b drops straddles at 1.6-2.5x the cell vanilla vol; fit
+  statistics (median, p90, gross-print SSE share, flat-ATM baseline) reported.
+- M2 gap fill flat along tenor in single-observed rows; kappa* of low-support strips fill-dependent.
+  **Fixed**: spec fill (pass 1 tenor in rows >= 2 observed, pass 2 expiry, pass 3 degenerate
+  tenor), Nearest / Idw alternatives, fill-sensitivity table; verdict basis decided before
+  rerun: support >= 20% and kappa* inside the spec band under both alternatives.
+- Lows fixed: 5d verdicts, (c) note in the table, below-intrinsic bias and node-distance caveats,
+  test comment. Carried forward: stress prices only the default Cheyette variant (rejected on all
+  real Bermudans); the 3m x 20y cell rests on one 150m print; 5d window cannot identify the smile
+  (all starts at gamma bound).
+
+**Orchestrator check:** 256/256 tests (17.1 s single-thread), 80 Python tests. 20d: 537 trades,
+27 of 48 cells observed, pooled rho0 -0.077 rho1 0.078 nu0 0.661 gamma 0.556 (11 of 13 starts),
+median |res| 5.3 bp, RMSE 17.3 (11.8 without 13 gross prints) vs flat-ATM 18.4. Book reserve
+136,751 sum / 53,540 netted; kappa 87% of it. Only 5nc1 passes the verdict basis: (a) kappa
+dominates held, (b) Cheyette variants rejected held, (c) not held (fails on synthetic too),
+(d) netting held (61%); 10nc2 / 20nc5 fill-dependent, 10nc5 3% support; 5d not testable.

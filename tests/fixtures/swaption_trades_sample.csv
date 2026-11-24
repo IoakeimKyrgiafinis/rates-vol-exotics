@@ -1,0 +1,10 @@
+# SYNTHETIC cleaned swaption trades in the layout of the Phase 7 pipeline (not real data), written by hand for the loader test.
+# Rates (strike, forward) are decimals, normal_vol_bp is in bp, notional in currency units, annuity per unit notional.
+execution_date,expiry_years,tenor_years,strike,forward,annuity,moneyness_bp,normal_vol_bp,notional,option_type,capped
+2026-11-02,1.02,10.1,0.0405,0.0400,8.10,5.0,92.5,100000000,payer,False
+2026-11-02,0.25,10.0,0.0390,0.0400,8.12,-10.0,101.25,50000000,receiver,False
+
+2026-11-03,0.98,4.9,0.0452,0.0430,4.30,22.0,88.0,250000000,STRADDLE,True
+# a comment line between rows
+2026-11-04,3.05,9.8,0.0380,0.0410,7.90,-30.0,84.75,75000000,Payer,0
+2026-11-05,10.0,30.0,0.0420,0.0420,13.50,0.0,70.5,20000000,receiver,1

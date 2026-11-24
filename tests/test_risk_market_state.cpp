@@ -8,8 +8,10 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <numbers>
+#include <string>
 
 using namespace rvx;
 using risk::SmileDynamics;
@@ -283,4 +285,114 @@ TEST(RiskMarketState, StickyStrikeRefitFailureIsReportedNotHidden) {
     EXPECT_LT(r3.rmse_bp(), 0.01);
     // the base state has no refit report
     EXPECT_TRUE(base.rebase_report().cells.empty());
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------------------------
+// Phase 7: the coupon frequency of the par quotes (the real SOFR curve is annual) is applied by every bootstrap of the market state, bumps included
+// ---------------------------------------------------------------------------------------------------------------------------------------------------
+
+namespace {
+
+constexpr double kProbeTimes[] = {0.3, 1.0, 2.5, 7.0, 10.0, 25.0};
+
+// The sample pillars (1/12 .. 6m money market, 1, 2, 3, 5, 7, 10, 20, 30y) all lie on the annual coupon grid.
+market::ParCurveQuotes annual_sample_par() {
+    auto par = test::sample_par();
+    par.coupon_freq = 1;
+    return par;
+}
+
+// Independent of MarketState: par quotes + per-pillar bumps, bootstrapped here with the given frequency.
+curve::DiscountCurve bootstrap_bumped(const market::ParCurveQuotes& par, int freq, double parallel = 0.0, std::size_t pillar = SIZE_MAX, double h = 0.0) {
+    auto y = par.par_yields;
+    if (parallel != 0.0)
+        for (double& v : y) v += parallel;
+    if (pillar != SIZE_MAX) y[pillar] += h;
+    return curve::bootstrap_par_curve(par.tenors, y, freq);
+}
+
+void expect_same_curve(const curve::DiscountCurve& a, const curve::DiscountCurve& b) {
+    for (const double t : kProbeTimes) EXPECT_TRUE(test::same_bits(a.df(t), b.df(t))) << "t = " << t << ": " << a.df(t) << " vs " << b.df(t);
+}
+
+} // namespace
+
+TEST(RiskCouponFreq, DefaultStaysSemiAnnualAndBitIdentical) {
+    const risk::MarketState s(test::sample_par(), test::beta_half_cells(test::sample_curve()));
+    EXPECT_EQ(s.par().coupon_freq, 2);
+    EXPECT_EQ(s.options().coupon_freq, 2);
+    expect_same_curve(s.curve(), curve::bootstrap_par_curve(test::sample_par().tenors, test::sample_par().par_yields, 2));
+    expect_same_curve(s.bumped_parallel(kBp).curve(), bumped_curve(kBp));
+    expect_same_curve(s.bumped_pillar(5, -2 * kBp).curve(), bootstrap_bumped(test::sample_par(), 2, 0.0, 5, -2 * kBp));
+}
+
+TEST(RiskCouponFreq, AnnualQuotesAreBootstrappedAnnuallyInEveryScenario) {
+    const auto par = annual_sample_par();
+    const auto curve1 = curve::bootstrap_par_curve(par.tenors, par.par_yields, 1);
+    const auto cells = test::beta_half_cells(curve1);
+    for (const SmileDynamics d : {SmileDynamics::StickyAtm, SmileDynamics::SabrBackbone, SmileDynamics::StickyStrike}) {
+        const risk::MarketState s(par, cells, d);
+        const std::string tag = risk::to_string(d);
+        EXPECT_EQ(s.par().coupon_freq, 1) << tag;
+        EXPECT_EQ(s.options().coupon_freq, 1) << tag;
+        expect_same_curve(s.curve(), curve1);
+        // the frequency matters: the semi-annual bootstrap of the same quotes is a different curve (ln DF at 10y differs by more than 1e-6)
+        const auto curve2 = curve::bootstrap_par_curve(par.tenors, par.par_yields, 2);
+        EXPECT_GT(std::abs(std::log(curve1.df(10.0) / curve2.df(10.0))), 1e-6) << tag;
+
+        // bumped scenarios: the bumped par quotes are bootstrapped with the same frequency (bit-identical to the independent bootstrap)
+        const risk::MarketState up = s.bumped_parallel(kBp);
+        expect_same_curve(up.curve(), bootstrap_bumped(par, 1, kBp));
+        EXPECT_GT(std::abs(std::log(up.curve().df(10.0) / bootstrap_bumped(par, 2, kBp).df(10.0))), 1e-6) << tag;
+        EXPECT_EQ(up.par().coupon_freq, 1) << tag;
+        const risk::MarketState pil = s.bumped_pillar(7, -2 * kBp);
+        expect_same_curve(pil.curve(), bootstrap_bumped(par, 1, 0.0, 7, -2 * kBp));
+        // the cube was rebased on the new annual curve: every cell carries the forward of that curve
+        for (std::size_t i = 0; i < up.cube().expiries().size(); ++i)
+            for (std::size_t j = 0; j < up.cube().tenors().size(); ++j) {
+                const auto& c = up.cube().cell(i, j);
+                EXPECT_NEAR(c.forward, vol::swap_forward_annuity(up.curve(), c.expiry, c.tenor).forward, 1e-14) << tag << " cell " << i << "," << j;
+            }
+        // scenarios of scenarios keep the frequency; vol scenarios leave the curve alone
+        expect_same_curve(up.bumped_pillar(3, kBp).curve(), [&] {
+            auto p = par;
+            for (double& y : p.par_yields) y += kBp;
+            return bootstrap_bumped(p, 1, 0.0, 3, kBp);
+        }());
+        expect_same_curve(s.bumped_atm_vol(1, 1, kBp).curve(), curve1);
+        expect_same_curve(s.with_dynamics(SmileDynamics::StickyAtm).bumped_all_nu(0.01).curve(), curve1);
+    }
+}
+
+TEST(RiskCouponFreq, OptionsFieldStillWorksAndContradictionsThrow) {
+    const auto par1 = annual_sample_par();
+    const auto curve1 = curve::bootstrap_par_curve(par1.tenors, par1.par_yields, 1);
+    const auto cells = test::beta_half_cells(curve1);
+    // the older way (the binding's): default quotes + MarketStateOptions::coupon_freq = 1 gives the same annual market
+    market::ParCurveQuotes plain = test::sample_par();
+    ASSERT_EQ(plain.coupon_freq, 2);
+    risk::MarketStateOptions o1;
+    o1.coupon_freq = 1;
+    const risk::MarketState via_options(plain, cells, SmileDynamics::StickyAtm, 1, o1);
+    EXPECT_EQ(via_options.par().coupon_freq, 1);
+    expect_same_curve(via_options.curve(), curve1);
+    expect_same_curve(via_options.bumped_parallel(kBp).curve(), bootstrap_bumped(par1, 1, kBp));
+    // both set to the same value is fine
+    const risk::MarketState both(par1, cells, SmileDynamics::StickyAtm, 1, o1);
+    expect_same_curve(both.curve(), curve1);
+    // two different non-default frequencies are a contradiction; the message names both knobs
+    risk::MarketStateOptions o4;
+    o4.coupon_freq = 4;
+    try {
+        const risk::MarketState bad(par1, cells, SmileDynamics::StickyAtm, 1, o4);
+        ADD_FAILURE() << "no throw";
+    } catch (const std::invalid_argument& e) {
+        const std::string msg = e.what();
+        EXPECT_NE(msg.find("par.coupon_freq"), std::string::npos) << msg;
+        EXPECT_NE(msg.find("options.coupon_freq"), std::string::npos) << msg;
+    }
+    // an unusable frequency is rejected by the bootstrap
+    auto zero = plain;
+    zero.coupon_freq = 0;
+    EXPECT_INVALID(risk::MarketState(zero, cells));
 }

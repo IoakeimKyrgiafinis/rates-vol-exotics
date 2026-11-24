@@ -23,6 +23,7 @@ add_library(rvx STATIC
   src/math/brownian_bridge.cpp
   src/curve/discount_curve.cpp
   src/market/market_data.cpp
+  src/market/swaption_trades.cpp
   src/model/g2pp.cpp
   src/model/bachelier.cpp
   src/vol/sabr.cpp
@@ -30,6 +31,7 @@ add_library(rvx STATIC
   src/vol/sabr_cube.cpp
   src/vol/sabr_density.cpp
   src/calib/sabr_calibrator.cpp
+  src/calib/sabr_surface_fit.cpp
   src/trade/swaption.cpp
   src/model/lgm.cpp
   src/model/lgm_swaption.cpp
@@ -88,6 +90,7 @@ if(RVX_BUILD_TESTS)
     tests/test_vol_sabr.cpp
     tests/test_vol_sabr_risk.cpp
     tests/test_calib_sabr.cpp
+    tests/test_calib_sabr_surface.cpp
     tests/test_vol_cube.cpp
     tests/test_vol_density.cpp
     tests/test_trade_swaption.cpp
@@ -181,3 +184,10 @@ add_executable(rvx_reserve_demo examples/reserve_demo.cpp)
 target_link_libraries(rvx_reserve_demo PRIVATE rvx)
 target_compile_definitions(rvx_reserve_demo PRIVATE RVX_MARKET_DIR="${CMAKE_CURRENT_SOURCE_DIR}/market"
                                                     RVX_RESULTS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/results")
+
+# Phase 7 demo: the Phase 6 reserve study on the real market (Eris SOFR curve, DTCC swaption trades, pooled SABR surface fit); writes results/real/*.csv (python/run_real_report.py turns
+# them into results/real/real_report.md and SVGs). Several minutes on all threads; --quick is a smoke test with small path counts.
+add_executable(rvx_real_reserve_demo examples/real_reserve_demo.cpp)
+target_link_libraries(rvx_real_reserve_demo PRIVATE rvx)
+target_compile_definitions(rvx_real_reserve_demo PRIVATE RVX_MARKET_DIR="${CMAKE_CURRENT_SOURCE_DIR}/market"
+                                                         RVX_RESULTS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/results")

@@ -1,0 +1,5 @@
+expiry_years,tenor_years,n_trades,n_quotes,ok,cell_rho,cell_nu,pooled_rho,pooled_nu,cell_rmse_bp,lm_status,at_bound,message
+0.25,10,22,19,1,-0.999000,0.000100,-0.184159,1.421680,15.050355,converged,rho;nu,
+1,5,21,18,1,-0.006211,0.613684,-0.076590,0.660962,4.067516,converged,,
+1,10,28,24,1,0.052412,0.691871,-0.076590,0.660962,9.312895,converged,,
+1,30,20,16,1,-0.029915,0.593744,-0.083752,0.695541,7.708589,converged,,

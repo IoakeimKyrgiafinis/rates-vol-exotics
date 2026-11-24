@@ -1,0 +1,9 @@
+trade_id,kind,data_support
+E 1y10y payer ATM,european,1.000000
+E 2y10y receiver ATM,european,1.000000
+E 1y5y payer ATM,european,1.000000
+B 5nc1 payer ATM,bermudan,0.583333
+B 10nc2 payer ATM,bermudan,0.220833
+B 10nc5 receiver ATM,bermudan,0.033333
+B 20nc5 receiver ATM,bermudan,0.402222
+B 10nc5 payer ATM+100,bermudan,0.033333
