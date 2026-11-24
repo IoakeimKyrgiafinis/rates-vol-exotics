@@ -1,0 +1,169 @@
+trade_id,quantity,expiry_years,tenor_years,vega
+"E 5y10y payer ATM",1,0.5,1,0
+"E 5y10y payer ATM",1,0.5,2,0
+"E 5y10y payer ATM",1,0.5,5,0
+"E 5y10y payer ATM",1,0.5,10,0
+"E 5y10y payer ATM",1,1,1,0
+"E 5y10y payer ATM",1,1,2,0
+"E 5y10y payer ATM",1,1,5,0
+"E 5y10y payer ATM",1,1,10,0
+"E 5y10y payer ATM",1,2,1,0
+"E 5y10y payer ATM",1,2,2,0
+"E 5y10y payer ATM",1,2,5,0
+"E 5y10y payer ATM",1,2,10,0
+"E 5y10y payer ATM",1,5,1,0
+"E 5y10y payer ATM",1,5,2,0
+"E 5y10y payer ATM",1,5,5,0
+"E 5y10y payer ATM",1,5,10,55545.01123
+"E 5y10y payer ATM",1,10,1,0
+"E 5y10y payer ATM",1,10,2,0
+"E 5y10y payer ATM",1,10,5,0
+"E 5y10y payer ATM",1,10,10,0
+"E 5y10y payer ATM",1,20,1,0
+"E 5y10y payer ATM",1,20,2,0
+"E 5y10y payer ATM",1,20,5,0
+"E 5y10y payer ATM",1,20,10,0
+"E 2y10y receiver ATM-50",-1,0.5,1,0
+"E 2y10y receiver ATM-50",-1,0.5,2,0
+"E 2y10y receiver ATM-50",-1,0.5,5,0
+"E 2y10y receiver ATM-50",-1,0.5,10,0
+"E 2y10y receiver ATM-50",-1,1,1,0
+"E 2y10y receiver ATM-50",-1,1,2,0
+"E 2y10y receiver ATM-50",-1,1,5,0
+"E 2y10y receiver ATM-50",-1,1,10,0
+"E 2y10y receiver ATM-50",-1,2,1,0
+"E 2y10y receiver ATM-50",-1,2,2,0
+"E 2y10y receiver ATM-50",-1,2,5,0
+"E 2y10y receiver ATM-50",-1,2,10,37981.95421
+"E 2y10y receiver ATM-50",-1,5,1,0
+"E 2y10y receiver ATM-50",-1,5,2,0
+"E 2y10y receiver ATM-50",-1,5,5,0
+"E 2y10y receiver ATM-50",-1,5,10,0
+"E 2y10y receiver ATM-50",-1,10,1,0
+"E 2y10y receiver ATM-50",-1,10,2,0
+"E 2y10y receiver ATM-50",-1,10,5,0
+"E 2y10y receiver ATM-50",-1,10,10,0
+"E 2y10y receiver ATM-50",-1,20,1,0
+"E 2y10y receiver ATM-50",-1,20,2,0
+"E 2y10y receiver ATM-50",-1,20,5,0
+"E 2y10y receiver ATM-50",-1,20,10,0
+"E 10y10y payer ATM+100",1,0.5,1,0
+"E 10y10y payer ATM+100",1,0.5,2,0
+"E 10y10y payer ATM+100",1,0.5,5,0
+"E 10y10y payer ATM+100",1,0.5,10,0
+"E 10y10y payer ATM+100",1,1,1,0
+"E 10y10y payer ATM+100",1,1,2,0
+"E 10y10y payer ATM+100",1,1,5,0
+"E 10y10y payer ATM+100",1,1,10,0
+"E 10y10y payer ATM+100",1,2,1,0
+"E 10y10y payer ATM+100",1,2,2,0
+"E 10y10y payer ATM+100",1,2,5,0
+"E 10y10y payer ATM+100",1,2,10,0
+"E 10y10y payer ATM+100",1,5,1,0
+"E 10y10y payer ATM+100",1,5,2,0
+"E 10y10y payer ATM+100",1,5,5,0
+"E 10y10y payer ATM+100",1,5,10,0
+"E 10y10y payer ATM+100",1,10,1,0
+"E 10y10y payer ATM+100",1,10,2,0
+"E 10y10y payer ATM+100",1,10,5,0
+"E 10y10y payer ATM+100",1,10,10,55922.05299
+"E 10y10y payer ATM+100",1,20,1,0
+"E 10y10y payer ATM+100",1,20,2,0
+"E 10y10y payer ATM+100",1,20,5,0
+"E 10y10y payer ATM+100",1,20,10,0
+"B 10nc2 payer ATM",1,0.5,1,0
+"B 10nc2 payer ATM",1,0.5,2,0
+"B 10nc2 payer ATM",1,0.5,5,0
+"B 10nc2 payer ATM",1,0.5,10,0
+"B 10nc2 payer ATM",1,1,1,0
+"B 10nc2 payer ATM",1,1,2,0
+"B 10nc2 payer ATM",1,1,5,0
+"B 10nc2 payer ATM",1,1,10,0
+"B 10nc2 payer ATM",1,2,1,0
+"B 10nc2 payer ATM",1,2,2,0
+"B 10nc2 payer ATM",1,2,5,8754.80948
+"B 10nc2 payer ATM",1,2,10,7729.669192
+"B 10nc2 payer ATM",1,5,1,568.1465805
+"B 10nc2 payer ATM",1,5,2,5038.890532
+"B 10nc2 payer ATM",1,5,5,17025.42852
+"B 10nc2 payer ATM",1,5,10,2160.997197
+"B 10nc2 payer ATM",1,10,1,2272.530428
+"B 10nc2 payer ATM",1,10,2,3958.038836
+"B 10nc2 payer ATM",1,10,5,1440.094201
+"B 10nc2 payer ATM",1,10,10,0
+"B 10nc2 payer ATM",1,20,1,0
+"B 10nc2 payer ATM",1,20,2,0
+"B 10nc2 payer ATM",1,20,5,0
+"B 10nc2 payer ATM",1,20,10,0
+"B 20nc5 receiver ATM",-1,0.5,1,0
+"B 20nc5 receiver ATM",-1,0.5,2,0
+"B 20nc5 receiver ATM",-1,0.5,5,0
+"B 20nc5 receiver ATM",-1,0.5,10,0
+"B 20nc5 receiver ATM",-1,1,1,0
+"B 20nc5 receiver ATM",-1,1,2,0
+"B 20nc5 receiver ATM",-1,1,5,0
+"B 20nc5 receiver ATM",-1,1,10,0
+"B 20nc5 receiver ATM",-1,2,1,0
+"B 20nc5 receiver ATM",-1,2,2,0
+"B 20nc5 receiver ATM",-1,2,5,0
+"B 20nc5 receiver ATM",-1,2,10,0
+"B 20nc5 receiver ATM",-1,5,1,0
+"B 20nc5 receiver ATM",-1,5,2,0
+"B 20nc5 receiver ATM",-1,5,5,0
+"B 20nc5 receiver ATM",-1,5,10,41497.46558
+"B 20nc5 receiver ATM",-1,10,1,121.3262858
+"B 20nc5 receiver ATM",-1,10,2,1111.238034
+"B 20nc5 receiver ATM",-1,10,5,8435.372763
+"B 20nc5 receiver ATM",-1,10,10,31549.17634
+"B 20nc5 receiver ATM",-1,20,1,1091.412109
+"B 20nc5 receiver ATM",-1,20,2,2861.944127
+"B 20nc5 receiver ATM",-1,20,5,5396.688422
+"B 20nc5 receiver ATM",-1,20,10,1835.960808
+"B 10nc5 payer ATM+100",1,0.5,1,0
+"B 10nc5 payer ATM+100",1,0.5,2,0
+"B 10nc5 payer ATM+100",1,0.5,5,0
+"B 10nc5 payer ATM+100",1,0.5,10,0
+"B 10nc5 payer ATM+100",1,1,1,0
+"B 10nc5 payer ATM+100",1,1,2,0
+"B 10nc5 payer ATM+100",1,1,5,0
+"B 10nc5 payer ATM+100",1,1,10,0
+"B 10nc5 payer ATM+100",1,2,1,0
+"B 10nc5 payer ATM+100",1,2,2,0
+"B 10nc5 payer ATM+100",1,2,5,0
+"B 10nc5 payer ATM+100",1,2,10,0
+"B 10nc5 payer ATM+100",1,5,1,776.519079
+"B 10nc5 payer ATM+100",1,5,2,6331.3359
+"B 10nc5 payer ATM+100",1,5,5,14897.1868
+"B 10nc5 payer ATM+100",1,5,10,0
+"B 10nc5 payer ATM+100",1,10,1,3105.905317
+"B 10nc5 payer ATM+100",1,10,2,5053.488538
+"B 10nc5 payer ATM+100",1,10,5,1777.373286
+"B 10nc5 payer ATM+100",1,10,10,0
+"B 10nc5 payer ATM+100",1,20,1,0
+"B 10nc5 payer ATM+100",1,20,2,0
+"B 10nc5 payer ATM+100",1,20,5,0
+"B 10nc5 payer ATM+100",1,20,10,0
+"BOOK",1,0.5,1,0
+"BOOK",1,0.5,2,0
+"BOOK",1,0.5,5,0
+"BOOK",1,0.5,10,0
+"BOOK",1,1,1,0
+"BOOK",1,1,2,0
+"BOOK",1,1,5,0
+"BOOK",1,1,10,0
+"BOOK",1,2,1,0
+"BOOK",1,2,2,0
+"BOOK",1,2,5,8754.80948
+"BOOK",1,2,10,-30252.28502
+"BOOK",1,5,1,1344.665659
+"BOOK",1,5,2,11370.22643
+"BOOK",1,5,5,31922.61532
+"BOOK",1,5,10,16208.54285
+"BOOK",1,10,1,5257.109459
+"BOOK",1,10,2,7900.289341
+"BOOK",1,10,5,-5217.905276
+"BOOK",1,10,10,24372.87665
+"BOOK",1,20,1,-1091.412109
+"BOOK",1,20,2,-2861.944127
+"BOOK",1,20,5,-5396.688422
+"BOOK",1,20,10,-1835.960808

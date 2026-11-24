@@ -137,7 +137,9 @@ TEST(CheyetteModel, VolatilityMatrixStructureAndFloor) {
     }
     // phi floor: 1 + b s < phi_min -> phi_min (here s = -0.05: raw 1 - 1.25 = -0.25)
     EXPECT_DOUBLE_EQ(m.phi(-0.05), 0.05);
-    EXPECT_DOUBLE_EQ(m.phi(-0.038), 0.05);   // raw 0.05 exactly at -0.038
+    // raw 0.05 exactly at -0.038 in real arithmetic; in doubles 1 + 25 s cancels (1 - 0.95), so the raw value is 0.05 to within a few 1e-17 ... 1e-16
+    // (rounding of 25 s, and of the sum: 4.4e-17 without FMA contraction, which the build disables; the old EXPECT_DOUBLE_EQ passed only through FMA)
+    EXPECT_NEAR(m.phi(-0.038), 0.05, 2e-16);
     EXPECT_NEAR(m.phi(0.1), 3.5, 1e-15);
     const Eigen::Matrix2d sf = m.sigma_r(0.5, -0.04, -0.01);
     EXPECT_NEAR(sf(0, 0), 0.05 * 0.0055, 1e-18);

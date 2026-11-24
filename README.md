@@ -14,7 +14,7 @@ justify?**
 | 2 | 1-factor LGM: H(t), zeta(t), closed-form ZCB / Jamshidian European swaption, co-terminal bootstrap calibration (strike-matched to the SABR cube), exact simulation, 1-D grid rollback Bermudan (benchmark) | done |
 | 3 | 2-factor Cheyette (quasi-Gaussian) with linear local-vol skew: state x (2), y (2x2), ZCB reconstruction, Euler simulator, frozen-gradient displaced-diffusion swaption approximation, calibration of lambda(t) and skew; G2++ limit check | done |
 | 4 | Longstaff-Schwartz Bermudan swaption engine on any path generator (LGM, Cheyette): regression basis, two-pass low-biased estimator, Andersen-Broadie dual upper bound, exercise boundary output; validated against the LGM grid | done |
-| 5 | Risk: multi-pillar DV01 and gamma (curve bump -> recalibrate -> reprice, CRN), vega bucketing over the swaption grid, SABR alpha / rho / nu risk through the calibration chain, sticky-strike vs sticky-ATM, risk report | planned |
+| 5 | Risk: bump-and-revalue engine through par curve -> cube -> calibration -> price: bucketed DV01 per par pillar, parallel DV01 and gamma, bucketed vega over the swaption grid, SABR rho / nu risk per cell, sticky-ATM / SABR-backbone / sticky-strike smile dynamics, recalibrated vs held-zeta DV01, Cheyette risk by LSM with CRN and a frozen rule, CSV report + SVG charts | done |
 | 6 | Model uncertainty: book valued under SABR-normal, LGM (ATM- and strike-calibrated), Cheyette 2F (parameter grid); divergence per trade, reserve sizing, vega-normalised desk limits, stress tests, markdown + SVG report | planned |
 | 7 (optional) | Real smiles: Eris SOFR curve + DTCC public swaption trades (pipeline from Project 21) -> SABR fits and the reserve study on real data | planned |
 
@@ -289,6 +289,107 @@ path-dependent regressors), degree 3, one rule per date; `LsmResult::low_se` exc
 rows of the demo are single-rule prices; the Euler bias of the Cheyette paths, measured on the exact 1-factor Gaussian Cheyette equivalent (Hull-White LGM grid) at 24 steps / year, is
 +0.10 % to +0.50 % of the price for 20nc5 (+0.29 % at the receiver ATM, falling to +0.11 % at 48 steps / year), upward (the true prices are slightly lower); notice lags, cash settlement and Greeks are not implemented. Binding: `_rvx.lsm_bermudan(dict)` (LGM or Cheyette, low, upper
 and the per-date diagnostics).
+
+## Phase 5: Bump-and-revalue rates and vol risk
+
+What is in it (`rvx::risk`; spec in `docs/specs/phase-5-risk.md`). The engine runs the whole chain par curve -> bootstrapped discount curve -> SABR cube -> model calibration -> price for every scenario:
+
+- `risk/market_state.hpp`: `MarketState` = par quotes + the discount curve bootstrapped from them + the SABR cube on that curve + the smile dynamics. Curve scenarios (`bumped_pillar(i, h)`, `bumped_parallel(h)`) re-bootstrap the
+  par curve and **rebase the cube** with `rebase_cube` (a free function on the public cube API: `SabrCube` itself is unchanged) according to `SmileDynamics`: **StickyAtm** (default; every cell keeps its ATM vol, rho
+  and nu, alpha is re-solved at the new forward: what the cube already does on a new curve), **SabrBackbone** (every cell keeps (alpha, beta, rho, nu), the ATM vol moves along the backbone; for beta = 0 this is
+  StickyAtm exactly, because the normal-SABR ATM vol does not depend on F) and **StickyStrike** (every cell is refitted, `AtmExact`, to the base cube's vols at the base absolute strikes F_old + {-200 .. +200} bp; the ATM
+  anchor of the fit is the base cube's vol at the new forward, an extra quote, because interpolating the ATM vol linearly between quotes 25 bp apart is off by ~0.03 bp, as large as the skew effect a 1 bp bump measures; the
+  per-cell refit status, RMSE and any failure are in `RebaseReport`, and a cell whose refit throws falls back to StickyAtm and is flagged). Vol scenarios: cell ATM vol, all cells (parallel), cell rho / nu (alpha re-solved
+  to keep the ATM vol), with the existing `bumped_*` helpers.
+- `risk/pricer.hpp`: `BookPricer::price(trade, state)` with `SabrEuropeanPricer` (Bachelier on the cube vol at the strike, the leg's own forward and annuity), `LgmBermudanPricer` (co-terminal strip read from the cube,
+  `StrikeMatched`, kappa fixed, `Recalibrate::Yes`; `Recalibrate::No` keeps the zeta of a calibration on the base state and moves only the curve; a European is calibrated to itself) and `CheyetteBermudanPricer`
+  (calibrated 2F Cheyette, LSM with **common random numbers** and the **base exercise rule frozen**: the regression runs once on the base state with 2^17 paths and is cached per trade, every scenario applies it to Sobol
+  pricing paths with the same seeds; replicate-wise prices give the s.e. of a difference). The frozen-rule derivative is the pathwise-consistent estimator: the rule is optimal at the base scenario, so its first-order change under a
+  bump does not matter and the bumped payoff along fixed paths with the fixed rule differentiates the price; the price is a low bound by a second-order amount, and the **second difference (gamma) of a frozen rule is
+  therefore biased and noisy: indicative only**. `Trade` = `std::variant<EuropeanSwaption, BermudanSwaption>`; a `Book` is a list of (id, trade, **signed quantity**, pricer); the trade's notional stays > 0.
+- `risk/risk_engine.hpp`: per trade and for the book (sum of quantity x trade risk): bucketed DV01 per par pillar (central +-1 bp), parallel DV01 and gamma (+-10 bp parallel; gamma = change of DV01 per 1 bp), sum of buckets
+  minus parallel, bucketed vega on the expiry x tenor grid (central 1 bp), parallel vega, rho and nu risk per cell (central 0.01, ATM vol kept), parallel delta under each smile dynamics, and for the LGM Bermudans the DV01 and
+  gamma with zeta held. OpenMP over scenarios (market states and revaluations are independent jobs written to fixed slots), so reports are bit-identical for any thread count; Monte Carlo pricers run their
+  scenarios one after the other (the simulator is parallel inside). Four CSVs: `risk_dv01.csv` (trade x pillar), `risk_vega.csv` (trade x expiry x tenor), `risk_sabr.csv` (trade x cell: rho, nu) and `risk_summary.csv`.
+  **DV01 convention**: DV01 = (V(+1 bp) - V(-1 bp)) / 2 for a 1 bp bump of the par rates (curve re-bootstrapped), in price units (notional included) per unit quantity; payers are positive, receivers negative. For
+  trades with a calibration to hold (the LGM Bermudans) `dv01_held_calibration` is the same difference with the model calibration held; for trades with nothing to hold (the SABR Europeans) it **equals the ordinary DV01**, and
+  the `has_held` column of `risk_summary.csv` says which is which. **Edge cells**: a rho or nu bump of a cell whose central +-h would leave the SABR domain (|rho| < 1, nu >= 0; the cube helpers still throw there) is
+  differenced one-sided on the feasible side with the same h (forward or backward) and flagged in the `rho_bump` / `nu_bump` columns of `risk_sabr.csv` (`TradeRisk::rho_bump` / `nu_bump`: `central`, `forward`, `backward`,
+  `skipped`); a cell with no feasible side is `skipped` with NaN risk and left out of the sums, so one extreme cell no longer aborts a run. **Standard errors** are 0 for deterministic pricers and NaN when the
+  Monte Carlo pricer has a single replicate (`pricing_replicates = 1`: no spread between replicates to measure).
+  Binding: `_rvx.risk_report(dict)` (par quotes, smiles, trades -> the same numbers as lists / dicts).
+
+Run it:
+
+```bash
+./build/rvx_risk_demo.exe                          # prints the tables below, writes results/risk_*.csv (about 1.5 s on 16 threads)
+C:/msys64/ucrt64/bin/python.exe python/plot_risk.py  # SVG: vega heatmaps (book, each Bermudan), DV01 bars (book; recalibrated vs held per Bermudan)
+./build/rvx_bench.exe                              # Phase 1 - 5 budgets
+```
+
+Headline numbers (Release; fixture curve and smiles; 100m notional per position, DV01 and vega per 1 bp, rho / nu risk per 0.01, in currency units per unit quantity; long 5y10y payer ATM, short 2y10y receiver ATM - 50 bp,
+long 10y10y payer ATM + 100 bp on the SABR cube; long 10nc2 payer ATM, short 20nc5 receiver ATM, long 10nc5 payer ATM + 100 bp on LGM with kappa 0.03, StrikeMatched, recalibrated in every scenario; all LGM strip
+calibrations Exact, no floored zeta cell):
+
+- **Book risk profile**:
+
+  | position | qty | price (bp of notional) | DV01 | gamma | parallel vega | rho / nu risk (sum over cells) |
+  |---|---|---|---|---|---|---|
+  | 5y10y payer ATM | +1 | 521.31 | 30,280 | 90.3 | 55,545 | 0 / 0 (ATM: rho, nu leave the ATM price unchanged) |
+  | 2y10y receiver ATM - 50 | -1 | 258.20 | -25,877 | 238.2 | 37,982 | -3,933 / 3,505 |
+  | 10y10y payer ATM + 100 | +1 | 313.32 | 14,593 | 54.7 | 55,922 | 9,548 / -3,825 |
+  | 10nc2 payer ATM | +1 | 512.74 | 28,343 | 106.9 | 48,949 | -1,323 / 1,508 |
+  | 20nc5 receiver ATM | -1 | 882.86 | -47,517 | 274.4 | 93,902 | -1,183 / 1,953 |
+  | 10nc5 payer ATM + 100 | +1 | 199.39 | 11,088 | 53.5 | 31,942 | 5,661 / -1,554 |
+  | **book** (quantity-weighted) | | 4,057,030 | **157,697** | -207.1 | **60,474** | 19,002 / -9,328 |
+
+  Book DV01 by par pillar (per 1 bp): 0.5y -17, 1y -61, 2y -10,156, 3y -5,788, 5y -56,316, 7y -31,556, **10y +108,495, 20y +153,093**, 30y 0 (the 10y and 20y pillars carry the book). Sum of the 13 bucket DV01s minus the parallel DV01: -2.97 on 157,697 (per trade the second-order bound 0.5 |gamma| h n_pillars is 550 - 700 against
+  measured differences of 0.05 - 2: the difference is third order because both sides are central); sum of cell vegas minus parallel vega: +0.72 on 60,474.
+- **Where the Bermudan vega sits** (`results/risk_vega_*.svg`; the SABR cube interpolates ATM vol, rho and nu bilinearly between the nodes, and the LGM is calibrated to the strip of co-terminal swaptions
+  (t_k, end - t_k) at the strike, so only the cells whose bilinear stencil touches that strip carry vega): 10nc2 payer ATM has vega in **9 of the 24 cells**, the largest 5y x 5y 17,025, 2y x 5y 8,755, 2y x 10y 7,730,
+  5y x 2y 5,039, 10y x 2y 3,958 (total 48,949 = the parallel vega); the 20nc5 receiver in 9 cells (5y x 10y 41,497, 10y x 10y 31,549, 10y x 5y 8,435, 20y x 5y 5,397); the 10nc5 payer ATM + 100 in 6 (5y x 5y 14,897,
+  5y x 2y 6,331, 10y x 2y 5,053). **The vega outside the stencil is exactly 0** (a cell with interpolation weight 0 leaves the calibrated model, so the price is bit-identical). The book's vega grid has its mass on
+  5y x 5y (31,923), 2y x 10y (-30,252: the short receiver / long payer mix), 10y x 10y (24,373) and 5y x 10y (16,209). The vega is spread along the co-terminal diagonal (expiry + tenor = end) and its cells
+  neighbours, not on one cell: a Bermudan is a basket of its co-terminals, weighted by the exercise probabilities and the switch option.
+- **Recalibrated vs held-zeta DV01** (market sensitivity vs model sensitivity): 10nc2 payer 28,343 recalibrated against 25,700 held (+2,642, the calibration chain adds 10 %: under StickyAtm the smile moves with the forward, so
+  the strike-matched vols of the strip, hence zeta, change with the curve), 20nc5 receiver -47,517 against -52,637 (+5,119: the recalibration shrinks the receiver's DV01 by 10 %), 10nc5 payer ATM + 100
+  11,088 against 10,729 (+359). In the bucketed
+  10nc2 DV01 the held version loses most at 5y and 7y (-7,171 / -8,940 against -8,293 / -12,713) and at the 10y pillar (50,909 against 58,781). With zeta held the **vega is exactly zero by construction** (zeta does not
+  respond to the cube), so there is no held vega column.
+- **Sticky dynamics** (parallel delta, per 1 bp): StickyAtm = SabrBackbone on this beta = 0 cube; **StickyStrike moves each delta by 5 - 11 %: payers lower, receivers more negative** (5y10y payer ATM 30,280 -> 27,265, -3,015; 10nc2 payer
+  28,343 -> 25,501; 20nc5 receiver -47,517 -> -52,915; 10nc5 payer ATM + 100 only -4.9 %) and the book DV01 moves from 157,697 to 158,425 (+728: the long and short skew terms nearly cancel). The StickyStrike refit
+  (48 cells in the two states of a +-1 bp bump) has 0 failures, all Converged, worst RMSE 0.005 bp and worst single-strike error 0.007 bp; at the old ATM strike the refit reproduces the base vol to 1.3e-4 bp, against
+  0.057 bp for StickyAtm (the skew x 1 bp). The SabrBackbone vs StickyAtm identity (difference = vega x d sigma_ATM/dF along the backbone) is tested on a synthetic beta = 0.5 cube.
+- **Cheyette vs LGM risk** (10nc2 payer ATM, calibrated 2F Cheyette with its fitted skew, the lambda(t) recalibrated per scenario with b held, LSM with 2^17 regression paths and 8 x 2^12 Sobol pricing paths, CRN, frozen
+  rule; Euler 24 steps / year):
+
+  | | price | parallel DV01 | gamma | parallel vega |
+  |---|---|---|---|---|
+  | LGM grid | 5,127,430 | 28,343 | 106.9 | 48,949 |
+  | Cheyette LSM (s.e.) | 4,965,829 (5,350, pricing set only) | 27,579 (1,158) | 29.6 (43.8) | 48,273 (1,374) |
+  | Cheyette / LGM - 1 | -3.2 % | -2.7 % | -72 % | -1.4 % |
+
+  DV01 and vega agree with the LGM within 0.7 s.e. and 0.5 s.e.; the price is 3.2 % lower, the Phase 4 model effect (the 2-factor calibration raises the inter-temporal correlation of the co-terminal swap rates). **The
+  Cheyette gamma is indicative only**: a frozen rule that is optimal at the base scenario is not optimal at +-10 bp, so the second difference carries a rule bias on top of a 150 % s.e.
+
+- **Speed** (all threads, best of several; timings on this machine vary by up to 1.5x between runs): the full LGM / SABR risk of the six-position book (181 market scenarios, 1,179 revaluations: bucketed DV01, gamma, bucketed
+  vega, rho / nu, three dynamics, held zeta) **64 ms** (budget 3 s; 0.59 s on one thread); the Cheyette parallel DV01 + parallel vega of one 10nc2, rule construction included, **1.2 s** (budget 10 s; 10 s on one thread).
+- **Tests**: 180 tests in total (19 new in `tests/test_risk_market_state.cpp`, `test_risk_engine.cpp`, `test_risk_cheyette.cpp`); the new ones take **1.5 s single-threaded** (the Cheyette test 1.0 s of it: the rule on 2^17
+  paths). The whole suite takes 5.9 - 6.2 s on all threads and 30.6 - 30.8 s single-threaded **on this machine in its current state, where the 161 earlier tests alone take 27 - 28 s (13.7 s when Phase 4 was measured)**. They cover:
+  bucketed vega of an ATM European entirely in its cell (1e-8) and on the bilinear weights off a node (1e-6); rho / nu risk against an independent finite difference of the SABR formula (1e-6); the StickyAtm delta against
+  independent curve bumps (1e-9) and a closed form (1e-5); SabrBackbone - StickyAtm against vega x the backbone slope (error 1.3e-5 / 3.2e-6 / 8.0e-7 for h = 1 / 0.5 / 0.25 bp: O(h^2) truncation of the 1 bp central
+  difference, 1e-5 reached at h <= 0.5 bp); StickyStrike at the old ATM strike (1.3e-4 bp); the LGM European risk equal to the SABR European's (1e-6); additivity within the second-order bound and book = sum of quantity x
+  trade; central differences O(h^2) (ratio 4.000 for DV01, 4.025 for vega); the strip stencil (vega outside = 0 exactly); the Cheyette frozen-rule DV01 within 4 s.e. + 1.5 % of the held-zeta grid DV01 with a CRN s.e. of 3.6 %
+  of it (2.6 - 4.6 % over six runs with 2^15 pricing paths, other seeds and step counts; 1 - 2 % with 2^18); bit-identical reports for 1, 3 and all threads; validation (bad pillar / cell / bump, h <= 0, a refit failure reported, zero and negative quantity,
+  empty book).
+
+Notes and limits: single curve (no OIS / SOFR basis), no cross gammas beyond the parallel gamma, no AAD, no P&L explain. DV01 and vega are central differences with 1 bp (rho / nu 0.01); the h^2 truncation is small
+(Richardson ratio above) but the StickyStrike delta difference is a difference of two refits and carries the 0.005 bp refit error. The LGM risks assume the strip calibrates Exact in every scenario (a vol bump that floors a
+zeta cell would make the flat-zeta segment accurate only to ~1e-5, Phase 2 note): `LgmBermudanPricer::calibration` exposes `all_exact()`, and none of the demo's 181 scenarios floors a cell. **Build change in this phase**: the
+library, tests, bench, demo and bindings are compiled with `-ffp-contract=off`. At `-O3 -march=native` GCC vectorised the loops of `LgmSwaptionPricer` and contracted multiply-adds into FMAs differently in the vector
+body and in the scalar peel, which elements land where depending on the heap alignment of the vectors, so two pricer objects built from identical data priced differently in the last ulps, and the machine-precision Brent solves
+of the calibrators amplified that (137 - 280 of ~300 repeated LGM calibrations of one strip returned a different zeta); the flag removes it (0 of 300) and makes the bit-identical reports of acceptance 9 possible. One earlier test
+asserted `phi(-0.038) == 0.05` to 4 ulps, which held only through FMA contraction (the raw value 1 + 25 s cancels): it now asserts 2e-16. The bench is 3 - 8 % slower.
 
 ## Provenance
 

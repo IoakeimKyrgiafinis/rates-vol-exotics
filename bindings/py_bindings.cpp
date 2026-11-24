@@ -1,6 +1,6 @@
 // Minimal pybind11 module for rvx. Exposes the Bachelier (normal) price, the Phase 1 SABR functions (normal vol, ATM alpha, per-smile
 // calibration), the Phase 2 grid Bermudan in the 1-factor LGM, the Phase 3 2-factor Cheyette (calibration to a co-terminal strip, approximate
-// swaption vols) and the Phase 4 Longstaff-Schwartz Bermudan with the Andersen-Broadie upper bound. Lists / dicts only (no numpy in the MSYS2 Python).
+// swaption vols) the Phase 4 Longstaff-Schwartz Bermudan with the Andersen-Broadie upper bound and the Phase 5 risk report. Lists / dicts only (no numpy in the MSYS2 Python).
 #include "rvx/calib/cheyette_calibrator.hpp"
 #include "rvx/calib/lgm_calibrator.hpp"
 #include "rvx/calib/sabr_calibrator.hpp"
@@ -15,8 +15,12 @@
 #include "rvx/model/cheyette_swaption.hpp"
 #include "rvx/model/lgm.hpp"
 #include "rvx/model/lgm_bermudan.hpp"
+#include "rvx/risk/market_state.hpp"
+#include "rvx/risk/pricer.hpp"
+#include "rvx/risk/risk_engine.hpp"
 #include "rvx/trade/swaption.hpp"
 #include "rvx/vol/sabr.hpp"
+#include "rvx/vol/sabr_cube.hpp"
 
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
@@ -442,6 +446,165 @@ py::dict lsm_bermudan(const py::dict& in) {
     return out;
 }
 
+template <class T>
+T risk_required(const py::dict& d, const char* key) {
+    if (!d.contains(key)) throw std::invalid_argument(std::string("risk_report: missing key '") + key + "'.");
+    return d[key].cast<T>();
+}
+
+py::list matrix_list(const std::vector<double>& flat, std::size_t rows, std::size_t cols) {
+    py::list out;
+    for (std::size_t i = 0; i < rows; ++i) {
+        py::list row;
+        for (std::size_t j = 0; j < cols; ++j) row.append(i * cols + j < flat.size() ? flat[i * cols + j] : 0.0);
+        out.append(row);
+    }
+    return out;
+}
+
+py::dict trade_risk_dict(const rvx::risk::TradeRisk& t) {
+    py::dict d;
+    d["id"] = t.id;
+    d["description"] = t.description;
+    d["pricer"] = t.pricer;
+    d["quantity"] = t.quantity;
+    d["notional"] = t.notional;
+    d["price"] = t.price;
+    d["price_se"] = t.price_se;
+    d["pillar_tenors"] = t.pillar_tenors;
+    d["dv01"] = t.dv01;
+    d["dv01_parallel"] = t.dv01_parallel;
+    d["dv01_parallel_se"] = t.dv01_parallel_se;
+    d["dv01_bucket_sum"] = t.dv01_bucket_sum;
+    d["dv01_sum_minus_parallel"] = t.dv01_sum_minus_parallel;
+    d["gamma"] = t.gamma;
+    d["gamma_se"] = t.gamma_se;
+    d["expiries"] = t.expiries;
+    d["tenors"] = t.tenors;
+    d["vega"] = matrix_list(t.vega, t.expiries.size(), t.tenors.size());
+    d["vega_parallel"] = t.vega_parallel;
+    d["vega_parallel_se"] = t.vega_parallel_se;
+    d["vega_bucket_sum"] = t.vega_bucket_sum;
+    d["vega_sum_minus_parallel"] = t.vega_sum_minus_parallel;
+    d["rho_risk"] = matrix_list(t.rho_risk, t.expiries.size(), t.tenors.size());
+    d["nu_risk"] = matrix_list(t.nu_risk, t.expiries.size(), t.tenors.size());
+    py::dict dyn;
+    for (const auto& x : t.dynamics_delta) dyn[rvx::risk::to_string(x.dynamics)] = x.delta;
+    d["dynamics_delta"] = dyn;
+    d["has_held"] = t.has_held;
+    d["dv01_held"] = t.dv01_held;
+    d["dv01_parallel_held"] = t.dv01_parallel_held;
+    d["gamma_held"] = t.gamma_held;
+    return d;
+}
+
+py::dict risk_report(const py::dict& in) {
+    namespace risk = rvx::risk;
+    namespace trade = rvx::trade;
+    rvx::market::ParCurveQuotes par{risk_required<std::vector<double>>(in, "par_tenors"), risk_required<std::vector<double>>(in, "par_yields")};
+    const int coupon_freq = get_or<int>(in, "coupon_freq", 2);
+    const auto curve = rvx::curve::bootstrap_par_curve(par.tenors, par.par_yields, coupon_freq);
+
+    // cube: every smile calibrated (beta fixed, ATM-exact) on the forward of the bootstrapped curve
+    rvx::calib::SabrCalibrationOptions sopt;
+    sopt.beta = get_or<double>(in, "beta", 0.0);
+    sopt.shift = get_or<double>(in, "shift", 0.0);
+    std::vector<rvx::vol::SabrCubeCell> cells;
+    for (const py::handle h : risk_required<py::list>(in, "smiles")) {
+        const py::dict s = h.cast<py::dict>();
+        rvx::calib::SmileQuotes q;
+        q.expiry = risk_required<double>(s, "expiry");
+        q.tenor = risk_required<double>(s, "tenor");
+        q.forward = rvx::vol::swap_forward_annuity(curve, q.expiry, q.tenor).forward;
+        const auto offs = risk_required<std::vector<double>>(s, "strike_offset_bp");
+        const auto vols = risk_required<std::vector<double>>(s, "normal_vol_bp");
+        if (offs.size() != vols.size()) throw std::invalid_argument("risk_report: smile strike_offset_bp and normal_vol_bp must have the same length.");
+        for (std::size_t i = 0; i < offs.size(); ++i) {
+            q.strikes.push_back(q.forward + 1e-4 * offs[i]);
+            q.normal_vols.push_back(1e-4 * vols[i]);
+        }
+        const auto r = rvx::calib::calibrate_sabr(q, sopt);
+        cells.push_back({q.expiry, q.tenor, r.params, q.forward, r.status});
+    }
+    const std::string dyn = get_or<std::string>(in, "dynamics", "sticky_atm");
+    risk::SmileDynamics sd;
+    if (dyn == "sticky_atm") sd = risk::SmileDynamics::StickyAtm;
+    else if (dyn == "sabr_backbone") sd = risk::SmileDynamics::SabrBackbone;
+    else if (dyn == "sticky_strike") sd = risk::SmileDynamics::StickyStrike;
+    else throw std::invalid_argument("risk_report: dynamics must be 'sticky_atm', 'sabr_backbone' or 'sticky_strike'.");
+    risk::MarketStateOptions mso;
+    mso.coupon_freq = coupon_freq;
+    const risk::MarketState state(par, cells, sd, 1, mso);
+
+    risk::LgmPricerOptions lopt;
+    lopt.kappa = get_or<double>(in, "kappa", 0.03);
+    const auto sabr_pricer = std::make_shared<risk::SabrEuropeanPricer>();
+    const auto lgm_pricer = std::make_shared<risk::LgmBermudanPricer>(lopt);
+    risk::Book book;
+    for (const py::handle h : risk_required<py::list>(in, "trades")) {
+        const py::dict t = h.cast<py::dict>();
+        const std::string type = risk_required<std::string>(t, "type");
+        risk::BookEntry e;
+        e.id = get_or<std::string>(t, "id", type);
+        e.quantity = get_or<double>(t, "quantity", 1.0);
+        const bool payer = get_or<bool>(t, "payer", true);
+        const double notional = get_or<double>(t, "notional", 1.0);
+        if (type == "european") {
+            trade::EuropeanSwaption s;
+            s.expiry = risk_required<double>(t, "expiry");
+            s.leg = trade::FixedLeg{s.expiry, s.expiry + risk_required<double>(t, "tenor"), get_or<int>(t, "freq", 1)};
+            s.payer = payer;
+            s.notional = notional;
+            s.strike = t.contains("strike") ? t["strike"].cast<double>() : trade::leg_par_rate(state.curve(), s.leg).forward + get_or<double>(t, "strike_offset", 0.0);
+            s.validate();
+            e.trade = s;
+            e.pricer = sabr_pricer;
+        } else if (type == "bermudan") {
+            const double end = risk_required<double>(t, "end"), lockout = risk_required<double>(t, "lockout");
+            const int freq = get_or<int>(t, "freq", 1);
+            const double atm = trade::leg_par_rate(state.curve(), trade::FixedLeg{lockout, end, freq}).forward;
+            const double strike = t.contains("strike") ? t["strike"].cast<double>() : atm + get_or<double>(t, "strike_offset", 0.0);
+            e.trade = trade::make_bermudan_nc(end, lockout, freq, strike, payer, notional);
+            e.pricer = lgm_pricer;
+        } else {
+            throw std::invalid_argument("risk_report: trade type must be 'european' or 'bermudan'.");
+        }
+        book.push_back(std::move(e));
+    }
+
+    risk::RiskOptions ro;
+    ro.gamma = get_or<bool>(in, "gamma", true);
+    ro.bucketed_dv01 = get_or<bool>(in, "bucketed_dv01", true);
+    ro.parallel_vega = get_or<bool>(in, "parallel_vega", true);
+    ro.bucketed_vega = get_or<bool>(in, "bucketed_vega", true);
+    ro.sabr_params = get_or<bool>(in, "sabr_params", true);
+    ro.dynamics_deltas = get_or<bool>(in, "dynamics_deltas", true);
+    ro.held_zeta = get_or<bool>(in, "held_zeta", true);
+    ro.bumps.curve = get_or<double>(in, "bump_curve", ro.bumps.curve);
+    ro.bumps.gamma = get_or<double>(in, "bump_gamma", ro.bumps.gamma);
+    ro.bumps.vol = get_or<double>(in, "bump_vol", ro.bumps.vol);
+    ro.bumps.rho = get_or<double>(in, "bump_rho", ro.bumps.rho);
+    ro.bumps.nu = get_or<double>(in, "bump_nu", ro.bumps.nu);
+    const risk::RiskReport rep = risk::RiskEngine(ro).risk(book, state);
+
+    py::dict out;
+    py::list trades;
+    for (const auto& t : rep.trades) trades.append(trade_risk_dict(t));
+    out["trades"] = trades;
+    out["book"] = trade_risk_dict(rep.book);
+    out["n_scenarios"] = rep.n_scenarios;
+    out["n_pricings"] = rep.n_pricings;
+    out["seconds"] = rep.seconds;
+    py::dict refit;
+    refit["n_states"] = rep.strike_refit.n_states;
+    refit["n_cells"] = rep.strike_refit.n_cells;
+    refit["n_failed"] = rep.strike_refit.n_failed;
+    refit["n_not_converged"] = rep.strike_refit.n_not_converged;
+    refit["max_rmse_bp"] = rep.strike_refit.max_rmse_bp;
+    out["strike_refit"] = refit;
+    return out;
+}
+
 } // namespace
 
 PYBIND11_MODULE(_rvx, m) {
@@ -503,4 +666,7 @@ PYBIND11_MODULE(_rvx, m) {
           "upper (True), n_outer (500), n_inner (200). Output dict: low, low_se, in_sample, upper, upper_se, gap, gap_se, europeans, max_european, switch_premium, "
           "exercise_probability, expected_exercise_time, dates (per exercise: exercise_probability, itm_fraction, regression_r2, critical_swap_rate, ...). Raises "
           "ValueError on invalid input.");
+
+    m.def("risk_report", &risk_report, py::arg("book"),
+          "Bump-and-revalue rates and vol risk of a book of European (SABR cube) and Bermudan (1-factor LGM, recalibrated) swaptions. Input dict: par_tenors, par_yields, smiles (list of {expiry, tenor, strike_offset_bp, normal_vol_bp}, calibrated ATM-exact), trades (list of {id, type: 'european' (expiry, tenor) or 'bermudan' (end, lockout), strike or strike_offset from the ATM swap rate (0), payer (True), notional (1), quantity (1), freq (1)}); optional beta (0), shift (0), kappa (0.03), coupon_freq (2), dynamics ('sticky_atm' | 'sabr_backbone' | 'sticky_strike'), switches gamma / bucketed_dv01 / parallel_vega / bucketed_vega / sabr_params / dynamics_deltas / held_zeta (all True), bump_curve (1e-4), bump_gamma (1e-3), bump_vol (1e-4), bump_rho (0.01), bump_nu (0.01). Output dict: trades (list) and book, each with price, dv01 (per par pillar), dv01_parallel, gamma, vega / rho_risk / nu_risk (expiry x tenor lists of lists), vega_parallel, dynamics_delta, held-calibration DV01, plus n_scenarios, n_pricings, seconds, strike_refit. DV01 and vega are per 1 bp, rho / nu risk per 0.01, in price units (notional included). Raises ValueError on invalid input.");
 }

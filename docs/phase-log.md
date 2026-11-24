@@ -172,3 +172,47 @@ bias):
 
 **Orchestrator check:** 161/161 tests (3.3 s all threads, 13.7 s single-thread), bench budgets met
 (LSM LGM 43 ms, Cheyette 188 ms, AB LGM 21 ms); demo ~37 s.
+
+## Phase 5: rates and vol risk (2026-11-24)
+
+Agents: Sonnet implementer (resumed three times after network errors; one DECISION NEEDED),
+Sonnet reviewer, fresh Sonnet fix run.
+
+**Implementer:** `MarketState` with pillar / parallel curve bumps and smile dynamics (StickyAtm
+default, SabrBackbone, StickyStrike refit with an ATM anchor quote at the new forward; fallback to
+StickyAtm on refit failure), `rebase_cube` (cube unchanged), pricers behind one interface (SABR
+European, LGM Bermudan with `Recalibrate::Yes/No`, Cheyette Bermudan with CRN and the base LSM
+rule frozen from 2^17 regression paths), risk engine (bucketed / parallel DV01, gamma, bucketed /
+parallel vega, rho / nu matrices, dynamics deltas, held-zeta DV01 and gamma, book aggregation,
+OpenMP over scenarios, four CSVs), demo, plots, bench, binding.
+
+**Decision:** `-ffp-contract=off` added as a PUBLIC compile option of `rvx`: alignment-dependent
+FMA contraction on vectorised vs scalar paths of the `LgmSwaptionPricer` loops made repeated LGM
+calibrations differ in the last ulps (137-280 of ~300), amplified by machine-precision Brent; with
+the flag 0 of 600 differ, out-of-stencil vega is exactly 0, risk reports are bitwise identical
+across thread counts. Earlier results moved only at solver-tolerance level (largest 3.5e-7 on a
+Brent-fitted b); `test_model_cheyette.cpp:140` relaxed from DOUBLE_EQ to 2e-16 (it passed only via
+FMA). Benchmarks 3-8% slower.
+
+**Review** (own re-bootstrap DV01s exact; deltas under all three dynamics to 2e-13 incl. an own
+StickyStrike refit; own cell bump + LGM recalibration + grid vega equal on all 24 cells of three
+Bermudans; rho / nu vs own FD 5e-12; recalibrated vs held DV01 reproduced; CRN / frozen rule and
+thread determinism confirmed; no floored LGM cell in 552 scenario calibrations):
+- High: none.
+- M1 rho / nu bumps outside the SABR domain (|rho +- h| >= 1, nu - h < 0) threw and aborted the
+  whole run, even for cells the trade never touches. **Fixed**: per-cell feasibility, one-sided
+  difference on the feasible side, `Skipped` (NaN) when neither side fits, `SabrBumpKind` per cell
+  in the report and in risk_sabr.csv; regression tests with the reviewer's repro.
+- Also fixed: s.e. from a single replicate is NaN (was 0); DV01 convention documented
+  ((V(+1bp) - V(-1bp)) / 2 per 1 bp par bump, payers positive), `has_held` column; demo cleanup.
+- Lows (carry forward): floored LGM calibrations not counted in `RiskReport`; Cheyette risk test 8
+  allows ~16% of DV01 (estimator unbiased, s.e. honest across seeds); Cheyette CRN noise grows
+  like h^-0.56, bumps below 1 bp unusable; `MarketState` does not check cell forwards against the
+  curve; bindings do not export bump kinds.
+- Single-thread suite ~30 s on the current machine, but the Phase 4 code measures the same there
+  (machine load, not Phase 5; Phase 5 adds ~1.5 s).
+
+**Orchestrator check:** 183/183 tests, bench budgets met (book risk 40-63 ms for 181 scenarios,
+Cheyette 10nc2 DV01 + vega 0.75-1.2 s). Demo: book DV01 157,697 / bp (buckets - parallel -2.97),
+parallel vega 60,474; 10nc2 DV01 28,343 recalibrated vs 25,700 held zeta; StickyStrike moves
+Bermudan deltas -5..+11%; Cheyette 10nc2 DV01 27,579 +- 1,158 vs LGM 28,343.

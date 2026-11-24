@@ -43,6 +43,9 @@ add_library(rvx STATIC
   src/mc/path_generator.cpp
   src/mc/lsm.cpp
   src/mc/lsm_upper.cpp
+  src/risk/market_state.cpp
+  src/risk/pricer.cpp
+  src/risk/risk_engine.cpp
 )
 target_include_directories(rvx PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(rvx PUBLIC Eigen3::Eigen)
@@ -54,6 +57,12 @@ if(MSVC)
   target_compile_options(rvx PRIVATE /W4 /permissive-)
 else()
   target_compile_options(rvx PRIVATE -Wall -Wextra -Wpedantic)
+  # No FMA contraction, PUBLIC so tests / bench / demos / bindings compile alike. At -O3 -march=native GCC auto-vectorises loops such as those of
+  # LgmSwaptionPricer (lgm_swaption.cpp) and contracts a*b+c into FMAs differently in the vector body and in the scalar peel / epilogue; which
+  # elements land in which part depends on the heap alignment of the std::vector, so the same price came out differently from two pricer objects
+  # built from identical data (last-ulp differences), and the machine-precision Brent solves of the calibrators amplify that: 137-280 of ~300
+  # repeated LGM calibrations of one strip returned different zeta. Results must be bit-identical (PLAN conventions), hence no contraction.
+  target_compile_options(rvx PUBLIC -ffp-contract=off)
   if(RVX_NATIVE)
     target_compile_options(rvx PUBLIC -march=native)
   endif()
@@ -86,6 +95,9 @@ if(RVX_BUILD_TESTS)
     tests/test_mc_path_generator.cpp
     tests/test_mc_lsm.cpp
     tests/test_mc_lsm_upper.cpp
+    tests/test_risk_market_state.cpp
+    tests/test_risk_engine.cpp
+    tests/test_risk_cheyette.cpp
   )
   target_link_libraries(rvx_tests PRIVATE rvx GTest::gtest_main)
   target_compile_definitions(rvx_tests PRIVATE RVX_MARKET_DIR="${CMAKE_CURRENT_SOURCE_DIR}/market"
@@ -109,8 +121,9 @@ endif()
 # Phase 1 + 2 + 3 + 4 benchmarks: 24-cell SABR calibration (< 50 ms) and per-call formula costs; LGM calibration (< 2 ms), grid Bermudan (< 5 ms) and
 # 10,000 x 40 simulation (< 10 ms) budgets; Cheyette simulation (< 100 ms), approximate swaption (< 20 us) and 10nc1 calibration (< 50 ms); Longstaff-Schwartz 10nc1
 # on LGM (< 0.5 s) and Cheyette (< 3 s) with 2 x 50,000 paths and the Andersen-Broadie upper bound on LGM with the defaults (< 2 s).
-# bench_main.cpp runs bench_phase1 / bench_phase2 / bench_phase3 / bench_phase4 in order.
-add_executable(rvx_bench bench/bench_main.cpp bench/bench_phase1.cpp bench/bench_phase2.cpp bench/bench_phase3.cpp bench/bench_phase4.cpp)
+# Phase 5: full LGM / SABR risk of the six-position demo book (< 3 s) and Cheyette parallel DV01 + vega of a 10nc2 incl. the frozen rule (< 10 s).
+# bench_main.cpp runs bench_phase1 / bench_phase2 / bench_phase3 / bench_phase4 / bench_phase5 in order.
+add_executable(rvx_bench bench/bench_main.cpp bench/bench_phase1.cpp bench/bench_phase2.cpp bench/bench_phase3.cpp bench/bench_phase4.cpp bench/bench_phase5.cpp)
 target_link_libraries(rvx_bench PRIVATE rvx)
 target_compile_definitions(rvx_bench PRIVATE RVX_MARKET_DIR="${CMAKE_CURRENT_SOURCE_DIR}/market")
 
@@ -141,3 +154,10 @@ add_executable(rvx_lsm_demo examples/lsm_demo.cpp)
 target_link_libraries(rvx_lsm_demo PRIVATE rvx)
 target_compile_definitions(rvx_lsm_demo PRIVATE RVX_MARKET_DIR="${CMAKE_CURRENT_SOURCE_DIR}/market"
                                                 RVX_RESULTS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/results")
+
+# Phase 5 demo: bump-and-revalue risk of a book of European (SABR cube) and Bermudan (LGM) swaptions: bucketed DV01, gamma, bucketed vega, SABR rho / nu risk, smile dynamics,
+# recalibrated vs held-zeta DV01, and a Cheyette (LSM, CRN, frozen rule) check; writes results/risk_dv01.csv, risk_vega.csv, risk_sabr.csv and risk_summary.csv.
+add_executable(rvx_risk_demo examples/risk_demo.cpp)
+target_link_libraries(rvx_risk_demo PRIVATE rvx)
+target_compile_definitions(rvx_risk_demo PRIVATE RVX_MARKET_DIR="${CMAKE_CURRENT_SOURCE_DIR}/market"
+                                                 RVX_RESULTS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/results")
