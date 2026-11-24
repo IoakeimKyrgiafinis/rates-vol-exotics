@@ -46,6 +46,13 @@ add_library(rvx STATIC
   src/risk/market_state.cpp
   src/risk/pricer.cpp
   src/risk/risk_engine.cpp
+  src/reserve/model_set.cpp
+  src/reserve/kappa_implied.cpp
+  src/reserve/divergence.cpp
+  src/reserve/reserve.cpp
+  src/reserve/limits.cpp
+  src/reserve/stress.cpp
+  src/reserve/sensitivity.cpp
 )
 target_include_directories(rvx PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(rvx PUBLIC Eigen3::Eigen)
@@ -98,6 +105,10 @@ if(RVX_BUILD_TESTS)
     tests/test_risk_market_state.cpp
     tests/test_risk_engine.cpp
     tests/test_risk_cheyette.cpp
+    tests/test_reserve_arith.cpp
+    tests/test_reserve_kappa.cpp
+    tests/test_reserve_valuation.cpp
+    tests/test_reserve_stress.cpp
   )
   target_link_libraries(rvx_tests PRIVATE rvx GTest::gtest_main)
   target_compile_definitions(rvx_tests PRIVATE RVX_MARKET_DIR="${CMAKE_CURRENT_SOURCE_DIR}/market"
@@ -161,3 +172,12 @@ add_executable(rvx_risk_demo examples/risk_demo.cpp)
 target_link_libraries(rvx_risk_demo PRIVATE rvx)
 target_compile_definitions(rvx_risk_demo PRIVATE RVX_MARKET_DIR="${CMAKE_CURRENT_SOURCE_DIR}/market"
                                                  RVX_RESULTS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/results")
+
+# Phase 6 demo: model uncertainty (SABR floor, LGM kappa band / Atm, Cheyette grid), raw and normalised divergence, model reserve per trade and for the book, vega-normalised desk
+# limits, the structure limit table, stress tests and the delta sensitivity; writes results/reserve_models.csv, reserve_trades.csv, reserve_book.csv, reserve_limits.csv, reserve_stress.csv,
+# reserve_delta_sensitivity.csv and
+# kappa_implied.csv (python/run_reserve_report.py turns them into the markdown report and SVGs). Several minutes on all threads; --quick is a smoke test with small path counts.
+add_executable(rvx_reserve_demo examples/reserve_demo.cpp)
+target_link_libraries(rvx_reserve_demo PRIVATE rvx)
+target_compile_definitions(rvx_reserve_demo PRIVATE RVX_MARKET_DIR="${CMAKE_CURRENT_SOURCE_DIR}/market"
+                                                    RVX_RESULTS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/results")

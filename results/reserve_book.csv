@@ -1,0 +1,24 @@
+metric,value
+n_trades,6
+n_undefined,0
+reserve_sum,143792
+reserve_netted,30580.7
+diversification,0.787327
+n_joint_variants,7
+half_range_sum,158417
+raw_reserve_sum,208228
+raw_reserve_netted,30580.7
+attr_kappa,105551
+attr_factor,34172.4
+attr_calibration,0
+attr_mc,4068.96
+pv_net,4.14704e+06
+pv_gross,2.6887e+07
+vega_per_bp,61440.8
+reserve_over_pv_net,0.0346734
+reserve_over_pv_gross,0.00534801
+reserve_over_vega_bp,2.34034
+top_share,1
+n_flagged,0
+netted_variant,lgm_band_4
+top_ids,B 20nc5 receiver ATM; B 10nc2 payer ATM; B 10nc5 payer ATM+100

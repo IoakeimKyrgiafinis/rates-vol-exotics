@@ -216,3 +216,37 @@ thread determinism confirmed; no floored LGM cell in 552 scenario calibrations):
 Cheyette 10nc2 DV01 + vega 0.75-1.2 s). Demo: book DV01 157,697 / bp (buckets - parallel -2.97),
 parallel vega 60,474; 10nc2 DV01 28,343 recalibrated vs 25,700 held zeta; StickyStrike moves
 Bermudan deltas -5..+11%; Cheyette 10nc2 DV01 27,579 +- 1,158 vs LGM 28,343.
+
+## Phase 6: Model uncertainty, reserve sizing and desk limits (2026-11-24)
+
+**Built** (`rvx/reserve/`): model set (SABR floor, LGM kappa band / grid / Atm, Cheyette rho x kappa2
+grid + FixedSkew), market-implied kappa from the cube's non-co-terminal 1y / 2y tenors with an
+admissible band, equal-European normalisation V_norm = SABR European floor + switch premium,
+conservative-side reserve + 2 s.e. buffer, half-range / raw / netted alternatives, attribution,
+model-risk score and structure / book limits, stress scenarios, delta sensitivity; `rvx_reserve_demo`
+(about 5 min on all threads, `--quick` smoke mode), `python/run_reserve_report.py`.
+
+**Review** (kappa*, adjusted Bermudans, reserve arithmetic incl. the netted figure, scores and
+stress P&L reproduced independently; thread determinism confirmed):
+- High: none.
+- M1 the reserve was set (81%) by the Cheyette rho -0.9 / kappa2 0.3 corner, which misprices the
+  cube's secondary set by 9-16 bp (MC-confirmed) against 1-2 bp for LGM at kappa*. **Fixed**: one
+  secondary-fit admissibility rule for every family, RMSE <= best clean variant + delta, delta
+  shared with the kappa band (0.5 bp); rejected Cheyette variants are not priced; desk model and
+  single-exercise trades exempt; structure table now uses the full grid; delta sensitivity CSV.
+- M2 the kappa fit calibrated the strip at the trade strike, so kappa* absorbed the smile
+  (10nc5 + 100: 0.0723 vs 0.0438 ATM). **Fixed**: Atm-mode fit by default (StrikeMatched
+  selectable); desk stays StrikeMatched at the trade strike with kappa*; scan-edge / open-band flags.
+- Also fixed: stress CSV `model_set` column and a full-set base row.
+- Decisions: LGM variants are scored with the kappa fit's Atm metric (own StrikeMatched RMSE
+  reported as `secondary_rmse_own_bp`); single-exercise trades exempt from the rule.
+- Lows (carry forward): stress prices only the default Cheyette variant (spec section 6), which
+  the rule rejects on all three Bermudans, so the stress reserve is LGM-only on this book (option:
+  price the base-admitted variants, ~3-4 min more); no admitted Cheyette variant has an AB-gap
+  check; LGM grid vs closed-form ~1e-3 residual on Europeans; the reserve depends on delta and the
+  choice of secondary set (documented).
+
+**Orchestrator check:** 223/223 tests (5.9 s all threads, 28.3 s single). Demo: kappa* 10nc2 /
+20nc5 / 10nc5+100 = 0.0357 / 0.0271 / 0.0438; reserves 64,885 / 67,971 / 10,936; book 143,792
+(first version 626,756), netted 30,581; attribution kappa 73% / factor 24% / MC 2.8%; delta
+sensitivity book 143,792 / 293,453 / 551,963 at 0.5 / 2 / 5 bp; no score above 2 bp vol.
