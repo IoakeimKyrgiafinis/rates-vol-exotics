@@ -14,7 +14,12 @@ option(RVX_BUILD_TESTS "Build the GoogleTest suite" ON)
 option(RVX_BUILD_PYTHON "Build the pybind11 module (needs pybind11 + Python dev)" ON)
 option(RVX_NATIVE "Optimise for the host CPU (-march=native)" ON)
 
-find_package(Eigen3 3.3...<6 REQUIRED NO_MODULE)
+# No version in find_package: Eigen 3.4 configs accept only their own major version (SameMajorVersion) and Eigen 5 is a
+# different major, so a range or a minimum would reject one of them. Check the minimum explicitly instead.
+find_package(Eigen3 REQUIRED NO_MODULE)
+if(Eigen3_VERSION VERSION_LESS 3.3)
+  message(FATAL_ERROR "rvx needs Eigen >= 3.3 (found ${Eigen3_VERSION})")
+endif()
 find_package(OpenMP)
 
 add_library(rvx STATIC
