@@ -1,6 +1,6 @@
 # Phase 1: SABR smile model, calibration loop and SABR cube
 
-Read `docs/PLAN.md` (conventions) and the Phase 0 core first: `rvx/math/optimize.hpp`
+Read `docs/development/PLAN.md` (conventions) and the Phase 0 core first: `rvx/math/optimize.hpp`
 (`levenberg_marquardt`, `nelder_mead`), `rvx/math/normal.hpp`, `rvx/model/bachelier.hpp`,
 `rvx/curve/discount_curve.hpp`, `rvx/market/market_data.hpp`.
 
@@ -70,7 +70,7 @@ Input `SmileQuotes { double expiry, tenor, forward; std::vector<double> strikes,
     ATM quote is matched exactly. The ATM vol is the quote at K = F if present (within 1e-10),
     otherwise linear interpolation of vol in strike between the two neighbouring quotes; throw if
     F is outside the quoted strikes.
-- Parameters live in a box through smooth maps (same idea as Project 21's `ParamBounds`):
+- Parameters live in a box through smooth maps (same idea as the `ParamBounds` of the companion counterparty-credit-risk project):
   `SabrBounds { alpha_min 1e-8, alpha_max 10, nu_min 1e-4, nu_max 5, rho_max 0.999 }`;
   rho = rho_max tanh(theta), positive parameters via the log-logistic map. LM cannot leave the box.
 - Residuals: sqrt(w_i) * (sigma_model(K_i) - sigma_mkt(K_i)) in **bp** (scale so LM tolerances are
@@ -78,7 +78,7 @@ Input `SmileQuotes { double expiry, tenor, forward; std::vector<double> strikes,
 - Starting points: at least 3 (rho in {-0.3, 0, 0.3}, nu from a curvature estimate or {0.2, 0.5}),
   plus caller-provided starts; the lowest cost wins.
 - Result: params, rmse_bp, max_abs_err_bp, per-strike model vols and errors, status
-  (`Converged` / `Stalled` / `MaxIter`, the LM gradient test like Project 21), `at_bound` list,
+  (`Converged` / `Stalled` / `MaxIter`, the LM gradient test like the companion project), `at_bound` list,
   iterations, number of starts tried.
 - Input checks: >= 3 strikes for `AtmExact`, >= 4 for `Free` (number of quotes >= free params + 1),
   strictly increasing strikes, vols > 0 and finite, T > 0, for beta > 0 all K + s > 0 and F + s > 0.
@@ -130,7 +130,7 @@ Implied normal vol from the MC price, compared with `sabr_normal_vol`.
   cube, write `results/sabr_fit.csv` (expiry, tenor, forward, alpha, rho, nu, rmse_bp, max_err_bp,
   status, at_bound) and `results/sabr_smiles.csv` (market vs model vol per strike), plus the density
   check per cell (min density, n negative). Paths come from compile definitions
-  `RVX_MARKET_DIR` / `RVX_RESULTS_DIR` like Project 21.
+  `RVX_MARKET_DIR` / `RVX_RESULTS_DIR` like the companion project.
 - `rvx_bench`: calibration time of the 24-cell cube and single-formula evaluation time (ns).
 - Bindings: `sabr_normal_vol`, `sabr_atm_alpha`, `calibrate_smile` (dict in / dict out).
 - `python/plot_smiles.py`: one SVG per tenor with market dots and model lines across expiries

@@ -58,6 +58,13 @@ class SeedCache(unittest.TestCase):
             self.assertEqual(len(copied), 3)
             self.assertFalse(dst.exists())
 
+    def test_main_requires_source(self):
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            with self.assertRaises(SystemExit) as cm:
+                sc.main([])
+        self.assertEqual(cm.exception.code, 2)
+        self.assertIn("--source", err.getvalue())
+
     def test_main_rejects_missing_or_identical_folders(self):
         with tempfile.TemporaryDirectory() as td:
             with contextlib.redirect_stderr(io.StringIO()) as err:

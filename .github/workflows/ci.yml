@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux-gcc:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      OMP_NUM_THREADS: "2"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libeigen3-dev libgtest-dev pybind11-dev python3-dev
+
+      - name: Configure
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DRVX_NATIVE=OFF
+
+      - name: Build
+        run: cmake --build build
+
+      - name: C++ tests
+        run: ctest --test-dir build --output-on-failure
+
+      - name: Python data-pipeline tests
+        run: python3 -m unittest discover -s python/rvx_data/tests
+
+      - name: Quick demos (smoke test)
+        run: |
+          out="$(mktemp -d)"
+          ./build/rvx_reserve_demo --quick "$out/synthetic"
+          ./build/rvx_real_reserve_demo --quick --trades5d market/real/swaption_trades_2026-11-20_5d.csv market/real/swaption_trades_2026-11-20_20d.csv market/real/sofr_par_2026-11-20.csv "$out/real"
+
+  linux-clang:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      OMP_NUM_THREADS: "2"
+      CC: clang
+      CXX: clang++
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build clang libomp-dev libeigen3-dev libgtest-dev
+
+      - name: Configure
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DRVX_NATIVE=OFF -DRVX_BUILD_PYTHON=OFF
+
+      - name: Build
+        run: cmake --build build
+
+      - name: C++ tests
+        run: ctest --test-dir build --output-on-failure

@@ -1,19 +1,19 @@
 # Phase log
 
 One entry per phase: implementer summary, review findings (High / Medium / Low), what the fix run
-changed, and the final build/test state checked by the orchestrator.
+changed, and the final build/test state checked by the lead.
 
 ## Phase 0: scaffold (2026-11-22)
 
-Agent: Haiku mechanic. Numerical core copied from Project 21 and renamed to `rvx` (Sobol, Brownian
+Role: implementer (mechanical scaffold). Numerical core copied from the companion counterparty-credit-risk project and renamed to `rvx` (Sobol, Brownian
 bridge, normal, LM / Nelder-Mead, Gauss-Kronrod, discount curve + par bootstrap, market CSV
-loaders, Bachelier, G2++ as a test oracle). The G2++ tests were not copied (they need Project 21's
-simulator); G2++ gets tests in Phase 3 where it is used. 24/24 tests.
+loaders, Bachelier, G2++ as a test oracle). The G2++ tests were not copied (they need that
+project's simulator); G2++ gets tests in Phase 3 where it is used. 24/24 tests.
 
 ## Phase 1: SABR, LM calibration loop, cube (2026-11-23)
 
-Agents: Sonnet implementer (one DECISION NEEDED), Sonnet reviewer. No fix run: the only Medium was a
-one-test gap, added directly by the orchestrator.
+Roles: implementer (one decision escalated to the lead), independent reviewer. No fix run: the only Medium was a
+one-test gap, added directly by the lead.
 
 **Implementer:** Hagan normal-vol expansion (any beta, shifted; series / alternative-form limits for
 K -> F, beta -> 1, zeta -> 0, both xhat branches), lognormal vol, ATM-exact alpha (smallest positive
@@ -43,15 +43,14 @@ reproducibility all confirmed):
   or that a cell's alpha is the smallest ATM root; MC helper undefined at nu = 0; `AtmExact`
   rejects zero weights.
 
-**Orchestrator check:** build clean, 68/68 tests (0.8 s on 16 threads, ~11 s single-thread),
+**Lead check:** build clean, 68/68 tests (0.8 s on 16 threads, ~11 s single-thread),
 bench 24-cell calibration 0.8-1.0 ms (budget 50 ms); demo 24/24 Converged, RMSE 0.207-0.325 bp,
 ATM error 0, no density violations on the fixture.
 
 ## Phase 2: 1-factor LGM, co-terminal calibration, Bermudan grid, path interface (2026-11-23)
 
-Agents: Sonnet implementer (one DECISION NEEDED round), Sonnet reviewer (interrupted once by a usage
-limit and resumed). No fix-run agent: the only Medium was a ~10-line root-finder guard, fixed and
-regression-tested directly by the orchestrator.
+Roles: implementer (one escalated decision), independent reviewer (interrupted once and resumed). No separate
+fix run: the only Medium was a ~10-line root-finder guard, fixed and regression-tested directly by the lead.
 
 **Implementer:** `FixedLeg` / European / Bermudan swaption trades, LGM model (H with kappa -> 0
 series, piecewise-linear zeta, numeraire, ZCB, `LgmZcbCoeffs`), Jamshidian closed form with
@@ -60,7 +59,7 @@ safeguarded root, strip calibrator (`StrikeMatched` / `Atm`, Exact / Floored), g
 `RatePaths` interface + exact LGM simulator (pseudo / Sobol + bridge, antithetics, replicates,
 thread-count independent), demo, bench, bindings.
 
-**Decisions:** (1) Hull-White equivalence for swaptions checked against the Project 21 G2++ oracle at
+**Decisions:** (1) Hull-White equivalence for swaptions checked against the G2++ oracle of the companion counterparty-credit-risk project at
 5e-7 relative for |dK| >= 40 bp: the oracle's z-integral (src/model/g2pp.cpp:352) has a ~1e-9
 absolute floor as eta -> 0 (2e-4 relative ATM); ZCB equivalence holds to 1e-16 with the test-side
 state shift s(t) = -sigma^2 H(t)(e^{kappa t} - 1)/(2 kappa). (2) KinkSplit is the default
@@ -85,14 +84,14 @@ calibration repricing 1e-13; simulator within 1.4 s.e., bit-identical across thr
   model-specific path restart); no standard-error helper; strike >= 0 blocks only extreme stress
   strikes.
 
-**Orchestrator check:** 109/109 tests, bench budgets met (calibration 0.03 ms, grid 10nc1 0.35 ms,
+**Lead check:** 109/109 tests, bench budgets met (calibration 0.03 ms, grid 10nc1 0.35 ms,
 simulation 10k x 40 2.8 ms), demo numbers unchanged after the fix (10nc2 ATM payer 512.7 bp,
 switch premium 137.5 bp at kappa 0.03; 489.4 -> 545.5 bp for kappa -0.02 -> 0.10).
 
 ## Phase 3: 2-factor Cheyette with local-vol skew (2026-11-23)
 
-Agents: Sonnet implementer (model, simulator, approximate swaption; one DECISION NEEDED), a fresh
-Sonnet implementer (calibrator, bench, demo, bindings, README), Sonnet reviewer. No fix run: the
+Roles: implementer (model, simulator, approximate swaption; one escalated decision), a second
+implementation pass (calibrator, bench, demo, bindings, README), independent reviewer. No fix run: the
 review had no High or Medium.
 
 **Implementer:** Cheyette 2F (r = f(0,t) + x_1 + x_2, y ODE, bond formula, y_bar closed form,
@@ -118,22 +117,22 @@ within 0.11 bp, centring drift re-derived, 36 calibrations equal the argmin of a
 - Lows (carry forward): unit-test +-200 bp band of 1.1 bp only valid for lambda <= ~90 bp and
   tenors <= 10y (scale with ATM vol or add a 120 bp / 15y cell); "price increasing in lambda_k" is
   false for large positive b lambda^2 T (first non-monotone ~145 bp at b = 40, 20y) — wording
-  softened in header and README by the orchestrator, NoRoot stays honest; b unidentified on a flat
+  softened in header and README by the lead, NoRoot stays honest; b unidentified on a flat
   smile (reports Converged); README "ATM repriced exactly" holds for the approximation only (model
   MC ATM differs by 0.05-0.31 bp, up to 0.65 bp at b = 25); optional Hessian term for the
   curve-induced skew.
 - Single-thread suite is 26 s of the 30 s limit (SABR MC test 11.9 s, Cheyette 12.6 s): Phase 4
   must add little single-thread time or trim existing MC tests.
 
-**Orchestrator check:** 140/140 tests, bench budgets met (simulation 10k x 10y 22 ms, approx
+**Lead check:** 140/140 tests, bench budgets met (simulation 10k x 10y 22 ms, approx
 swaption 5-9 us, 10nc1 calibration 7.5 ms). Demo: b = -9.6 / -9.9 / -10.1 for 10nc1 / 10nc2 /
 20nc5, fit RMSE 6.5 / 5.8 / 4.3 bp (9.3 / 9.0 / 8.6 at b = 0); LGM wing RMS error 9.4-10.0 bp vs
 Cheyette MC 4.3-6.5 bp against SABR.
 
 ## Phase 4: Longstaff-Schwartz Bermudan engine, Andersen-Broadie upper bound (2026-11-24)
 
-Agents: Sonnet implementer, Sonnet reviewer (resumed once after a usage limit), fresh Sonnet fix run
-(resumed once after a session restart).
+Roles: implementer, independent reviewer (resumed once after an interruption), separate fix pass
+(resumed once after a restart).
 
 **Implementer:** `PathGenerator` (LGM exact / Cheyette Euler) with `branch` from (k, p) and relative
 numeraire, seeded by (seed, k, p); LSM engine (ITM regression on standardised {1, S, S^2, S^3}
@@ -154,7 +153,7 @@ bias):
   ~5x the fit, carries the cubic; removing it restores -0.03%; pseudo-random 2^15 shows the same,
   2^17 Sobol 0/120 outliers). Added `lsm_price_rule_replicated` (i.i.d. regression + pricing sets
   per rule, s.e. = sd / sqrt(n_rules)); `low_se` documented as pricing noise only. Demo LGM rows
-  use 8 rules: worst |low / grid - 1| 0.46% -> 0.16%. **Decision (orchestrator):** no robust
+  use 8 rules: worst |low / grid - 1| 0.46% -> 0.16%. **Decision (lead):** no robust
   regression (trimming / Huber bias the right-skewed continuation); later phases use >= 2^17
   regression paths, the replicated s.e. and the AB gap as the check, and a fixed rule across bumps.
 - Doc fixes in the same run: Euler bias is +0.10..+0.50% for 20nc5 at 24 steps/y (upward); AB
@@ -170,13 +169,13 @@ bias):
   against an exact reference (reviewer probe: 12 trades upper >= grid); Cheyette 1F test covers
   5nc1 ATM only; branch() uses the model in `outer`, not the generator's (type checked only).
 
-**Orchestrator check:** 161/161 tests (3.3 s all threads, 13.7 s single-thread), bench budgets met
+**Lead check:** 161/161 tests (3.3 s all threads, 13.7 s single-thread), bench budgets met
 (LSM LGM 43 ms, Cheyette 188 ms, AB LGM 21 ms); demo ~37 s.
 
 ## Phase 5: rates and vol risk (2026-11-24)
 
-Agents: Sonnet implementer (resumed three times after network errors; one DECISION NEEDED),
-Sonnet reviewer, fresh Sonnet fix run.
+Roles: implementer (resumed three times after network errors; one escalated decision),
+independent reviewer, separate fix pass.
 
 **Implementer:** `MarketState` with pillar / parallel curve bumps and smile dynamics (StickyAtm
 default, SabrBackbone, StickyStrike refit with an ATM anchor quote at the new forward; fallback to
@@ -212,7 +211,7 @@ thread determinism confirmed; no floored LGM cell in 552 scenario calibrations):
 - Single-thread suite ~30 s on the current machine, but the Phase 4 code measures the same there
   (machine load, not Phase 5; Phase 5 adds ~1.5 s).
 
-**Orchestrator check:** 183/183 tests, bench budgets met (book risk 40-63 ms for 181 scenarios,
+**Lead check:** 183/183 tests, bench budgets met (book risk 40-63 ms for 181 scenarios,
 Cheyette 10nc2 DV01 + vega 0.75-1.2 s). Demo: book DV01 157,697 / bp (buckets - parallel -2.97),
 parallel vega 60,474; 10nc2 DV01 28,343 recalibrated vs 25,700 held zeta; StickyStrike moves
 Bermudan deltas -5..+11%; Cheyette 10nc2 DV01 27,579 +- 1,158 vs LGM 28,343.
@@ -246,16 +245,16 @@ stress P&L reproduced independently; thread determinism confirmed):
   check; LGM grid vs closed-form ~1e-3 residual on Europeans; the reserve depends on delta and the
   choice of secondary set (documented).
 
-**Orchestrator check:** 223/223 tests (5.9 s all threads, 28.3 s single). Demo: kappa* 10nc2 /
+**Lead check:** 223/223 tests (5.9 s all threads, 28.3 s single). Demo: kappa* 10nc2 /
 20nc5 / 10nc5+100 = 0.0357 / 0.0271 / 0.0438; reserves 64,885 / 67,971 / 10,936; book 143,792
 (first version 626,756), netted 30,581; attribution kappa 73% / factor 24% / MC 2.8%; delta
 sensitivity book 143,792 / 293,453 / 551,963 at 0.5 / 2 / 5 bp; no score above 2 bp vol.
 
 ## Phase 7: Real data — Eris SOFR curve, DTCC swaption smiles, reserve on a real cube (2026-11-25)
 
-**Built**: `python/rvx_data/` (Project 21 Eris / DTCC pipeline copied, stdlib Bachelier inversion,
+**Built**: `python/rvx_data/` (Eris / DTCC pipeline of the companion counterparty-credit-risk project copied, stdlib Bachelier inversion,
 `--offline`, all-moneyness stage, ACT/360 -> model-convention conversion K' = cK, sigma' = c sigma,
-c = 365/360, g5 repeat-block collapse, g3b doubled-straddle drop, seed_cache from Project 21);
+c = 365/360, g5 repeat-block collapse, g3b doubled-straddle drop, seed_cache from another checkout's cache);
 committed derived inputs `market/real/` (SOFR par curve 2026-11-20, cleaned trades 20d / 5d);
 `ParCurveQuotes::coupon_freq` (`# coupon_freq:` directive, precedence with MarketStateOptions);
 `rvx/market/swaption_trades.hpp`; `rvx/calib/sabr_surface_fit.hpp` (pooled smile rho(T), nu(T)
@@ -282,7 +281,7 @@ outputs byte-identical across threads and reruns; Phase 1-6 outputs unchanged):
   real Bermudans); the 3m x 20y cell rests on one 150m print; 5d window cannot identify the smile
   (all starts at gamma bound).
 
-**Orchestrator check:** 256/256 tests (17.1 s single-thread), 80 Python tests. 20d: 537 trades,
+**Lead check:** 256/256 tests (17.1 s single-thread), 80 Python tests. 20d: 537 trades,
 27 of 48 cells observed, pooled rho0 -0.077 rho1 0.078 nu0 0.661 gamma 0.556 (11 of 13 starts),
 median |res| 5.3 bp, RMSE 17.3 (11.8 without 13 gross prints) vs flat-ATM 18.4. Book reserve
 136,751 sum / 53,540 netted; kappa 87% of it. Only 5nc1 passes the verdict basis: (a) kappa

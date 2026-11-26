@@ -46,7 +46,7 @@ struct Truth {
     [[nodiscard]] double nu(double T) const { return nu0 * std::pow(T, -gamma); }
 };
 
-double window(double b) { return std::max(std::min(0.25, b / 3.0), 0.15 * b); } // Project 21 expiry window
+double window(double b) { return std::max(std::min(0.25, b / 3.0), 0.15 * b); } // expiry window of the companion counterparty-credit-risk project
 
 // A trade whose market vol is the Hagan normal vol of the ATM-exact SABR smile (atm_bp at its own T and F).
 SwaptionTrade make_trade(const Truth& tr, double atm_bp, double T, double tenor, double F, double offset_bp, double notional,
@@ -644,7 +644,7 @@ TEST(SabrSurfaceFit, FitFillsTheGridAndTheCubeAcceptsIt) {
 
 // ---- acceptance 5: bucketing ------------------------------------------------------------------------------------------
 
-TEST(SabrSurfaceFit, ExpiryWindowsFollowTheProject21Rule) {
+TEST(SabrSurfaceFit, ExpiryWindowsFollowTheCompanionProjectRule) {
     EXPECT_DOUBLE_EQ(expiry_bucket_window(0.25), 0.25 / 3.0);
     EXPECT_DOUBLE_EQ(expiry_bucket_window(0.5), 0.5 / 3.0);
     EXPECT_DOUBLE_EQ(expiry_bucket_window(1.0), 0.25);

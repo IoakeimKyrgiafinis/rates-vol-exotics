@@ -1,6 +1,8 @@
 #include "rvx/risk/risk_engine.hpp"
 
+#ifdef _OPENMP
 #include <omp.h>
+#endif
 
 #include <algorithm>
 #include <chrono>
@@ -13,6 +15,16 @@
 #include <utility>
 
 namespace rvx::risk {
+namespace {
+int max_threads() {
+#ifdef _OPENMP
+    return omp_get_max_threads();
+#else
+    return 1;
+#endif
+}
+} // namespace
+
 
 namespace {
 
@@ -151,7 +163,7 @@ struct Failure {
 template <class F, class Ctx>
 void parallel_for(std::size_t n, bool parallel, int n_threads, F&& f, Ctx&& context) {
     std::vector<Failure> fails(n);
-    const int threads = parallel ? (n_threads > 0 ? n_threads : omp_get_max_threads()) : 1;
+    [[maybe_unused]] const int threads = parallel ? (n_threads > 0 ? n_threads : max_threads()) : 1;
 #pragma omp parallel for schedule(dynamic, 1) num_threads(threads)
     for (long k = 0; k < static_cast<long>(n); ++k) {
         try {

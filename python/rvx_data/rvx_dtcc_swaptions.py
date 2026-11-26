@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """USD swaption normal vols from DTCC public price dissemination (CFTC cumulative RATES reports).
 
-PROJECT 40 COPY (Phase 7). Copied from Project 21's python/dtcc_swaptions.py; the filter steps and the
+rvx COPY (Phase 7). Adapted from the DTCC swaption script of the companion counterparty-credit-risk project; the filter steps and the
 docstrings below are unchanged. What differs:
   * data directory = this repo's gitignored data/ (rvx_download.DATA_DIR); seed it with seed_cache.py;
-  * the pipeline is stdlib only: no compiled binding. The `ccr` object of Project 21 (act365f, Bachelier
+  * the pipeline is stdlib only: no compiled binding. The `ccr` object of the companion project (act365f, Bachelier
     price, Bachelier implied vol, Eris loader) is replaced by STDLIB below. The implied normal vol is a
     stdlib bisection on the Bachelier time value (tolerance 1e-10 bp, NaN below intrinsic, 0 at
     intrinsic), the Eris file is read by rvx_eris_curve.load_eris_discount_factors;
@@ -33,8 +33,8 @@ positively homogeneous of degree 1 in (F, K, s), so with c = 365/360
 i.e. the same price is the model-convention trade K' = K c, F365, A365, sigma' = sigma360 c, moneyness K' - F365
 (the written strike, vol and moneyness_bp). A straddle (payer + receiver of one strike) scales identically, the
 intrinsic check is invariant (A360 (F360 - K) = A365 (F365 - K')). `act365` skips the conversion (the
-Project 21 behaviour: K, F365, A365 and the implied vol as is). process() defaults to act365 so the legacy
-Project 21 tests keep their numbers; main() defaults to act360.
+companion-project behaviour: K, F365, A365 and the implied vol as is). process() defaults to act365 so the legacy
+companion-project tests keep their numbers; main() defaults to act360.
 
 Source: https://pddata.dtcc.com/ppd/api/report/cumulative/cftc/CFTC_CUMULATIVE_RATES_<YYYY_MM_DD>.zip
 (public, no login; one zip per dissemination day, each holding one CSV of the same name). Zips are
@@ -364,7 +364,7 @@ def bachelier_implied_vol(price: float, F: float, K: float, T: float, annuity: f
 
 
 class StdlibMarket:
-    """The helpers Project 21 took from the compiled `_ccr` module, in stdlib Python: act365f, Bachelier price
+    """The helpers the companion project took from the compiled `_ccr` module, in stdlib Python: act365f, Bachelier price
     and implied vol, and the Eris file loader. `process()` and friends take it as their first argument."""
 
     act365f = staticmethod(eris_curve.act365f)
@@ -1068,7 +1068,7 @@ def process(mkt, all_rows, curve_provider, *, min_exec: dt.date, max_exec: dt.da
     stage instead (h2, i3, i2, see the module docstring): atm = trades after h2, kept = trades after the
     vol band (assigned to a grid cell or not), grid = [], plus pooled_median_vol_bp (the band's m).
 
-    fixed_daycount: 'act365' (default here: the Project 21 numbers, the legacy tests) or 'act360' (the
+    fixed_daycount: 'act365' (default here: the companion-project numbers, the legacy tests) or 'act360' (the
     Phase 7 run, main()'s default): module docstring, FIXED-LEG DAY COUNT. collapse_repeat_blocks runs
     step g5 (repeated prints of one block on one day -> one trade, notional summed, price notional-weighted).
     drop_doubled runs step g3b (straddles at 1.6 .. 2.5 x their cell's vanilla vol are dropped as doubled premia;
@@ -1428,7 +1428,7 @@ def write_pooled_trades(path, trades, header_lines):
 def pooled_header(res, args, days, date):
     """Header comment lines (without the '# ') of the all-moneyness file: source, date, window, filter counts."""
     lines = [
-        "Project 40 (rvx) Phase 7: cleaned USD swaption trades, ALL moneyness, for the pooled SABR surface fit.",
+        "rvx Phase 7: cleaned USD swaption trades, ALL moneyness, for the pooled SABR surface fit.",
         "Source: DTCC public price dissemination (CFTC cumulative RATES reports, pddata.dtcc.com), each trade priced",
         "  on the Eris Futures USD SOFR end-of-day discount factors (files.erisfutures.com) of its execution date",
         "  (single curve, annual fixed leg, payments T_e + i). Raw files are not committed; these are derived numbers.",

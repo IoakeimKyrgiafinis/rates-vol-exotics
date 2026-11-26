@@ -1,6 +1,6 @@
 # Phase 2: 1-factor LGM, co-terminal calibration, Bermudan grid benchmark
 
-Read `docs/PLAN.md` (conventions) and the Phase 1 API first: `rvx/vol/sabr_cube.hpp`
+Read `docs/development/PLAN.md` (conventions) and the Phase 1 API first: `rvx/vol/sabr_cube.hpp`
 (`SabrCube::normal_vol / forward / annuity`, `swap_forward_annuity`), `rvx/model/bachelier.hpp`,
 `rvx/curve/discount_curve.hpp`, `rvx/math/quadrature.hpp`, `rvx/math/sobol.hpp`,
 `rvx/math/brownian_bridge.hpp`, `rvx/model/g2pp.hpp` (test oracle only).
@@ -114,7 +114,7 @@ Backward induction on a uniform x grid of deflated values.
   `results/lgm_bermudans.csv`, `results/lgm_kappa_scan.csv`, `results/lgm_boundary.csv`.
 - `rvx_bench`: add calibration, grid Bermudan and simulation timings with the budgets above.
 - Bindings: `lgm_bermudan(...)` dict in / dict out (price, europeans, switch premium, boundary).
-- README: Phase 2 section with the demo's headline numbers.
+- Write-up (now `docs/results.md`): Phase 2 section with the demo's headline numbers.
 
 ## Acceptance tests
 1. Curve fit and martingale: P(0, T | 0) = D(T) to 1e-15 relative; E[P(t, T | x) / N(t, x)] = D(T)

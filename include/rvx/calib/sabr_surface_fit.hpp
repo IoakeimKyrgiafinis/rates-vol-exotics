@@ -41,7 +41,7 @@ namespace rvx::calib {
 // status, and, as always, which parameters of the winner sit on a bound. A start whose LM ends where the SABR model rejects
 // the parameters is counted as failed and cannot win.
 //
-// Bucketing (Project 21 rule): expiry bucket b if |T - b| <= max(min(0.25, b/3), 0.15 b) (+1e-12; nearest wins at a
+// Bucketing (rule of the companion counterparty-credit-risk project): expiry bucket b if |T - b| <= max(min(0.25, b/3), 0.15 b) (+1e-12; nearest wins at a
 // shared edge, ties -> the smaller); tenor = nearest bucket if within 0.5 y (ties -> the smaller), else unassigned.
 // Unassigned trades are counted and excluded.
 //

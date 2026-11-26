@@ -14,7 +14,7 @@ option(RVX_BUILD_TESTS "Build the GoogleTest suite" ON)
 option(RVX_BUILD_PYTHON "Build the pybind11 module (needs pybind11 + Python dev)" ON)
 option(RVX_NATIVE "Optimise for the host CPU (-march=native)" ON)
 
-find_package(Eigen3 REQUIRED NO_MODULE)
+find_package(Eigen3 3.3...<6 REQUIRED NO_MODULE)
 find_package(OpenMP)
 
 add_library(rvx STATIC
@@ -78,7 +78,21 @@ else()
 endif()
 
 if(RVX_BUILD_TESTS)
-  find_package(GTest REQUIRED)
+  find_package(GTest)
+  if(NOT GTest_FOUND)
+    # No system GoogleTest (e.g. a bare Windows / macOS toolchain): fetch a pinned release.
+    message(STATUS "GoogleTest not found: fetching googletest v1.15.2")
+    include(FetchContent)
+    set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
+    set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
+    FetchContent_Declare(googletest
+      URL https://github.com/google/googletest/archive/refs/tags/v1.15.2.tar.gz
+      DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+    FetchContent_MakeAvailable(googletest)
+    if(NOT TARGET GTest::gtest_main)
+      add_library(GTest::gtest_main ALIAS gtest_main)
+    endif()
+  endif()
   enable_testing()
   add_executable(rvx_tests
     tests/test_normal.cpp
@@ -116,8 +130,8 @@ if(RVX_BUILD_TESTS)
   target_link_libraries(rvx_tests PRIVATE rvx GTest::gtest_main)
   target_compile_definitions(rvx_tests PRIVATE RVX_MARKET_DIR="${CMAKE_CURRENT_SOURCE_DIR}/market"
                                                RVX_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
-  include(GoogleTest)
-  gtest_discover_tests(rvx_tests DISCOVERY_TIMEOUT 60)
+  # One ctest entry for the whole binary: per-test discovery would start the process once per test (256x) and multiply the CI run time.
+  add_test(NAME rvx_tests COMMAND rvx_tests)
 endif()
 
 if(RVX_BUILD_PYTHON)

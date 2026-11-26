@@ -5,3 +5,9 @@ __pycache__/
 .idea/
 data/
 *.tmp
+build-*/
+cmake-build-*/
+.venv/
+*.log
+.DS_Store
+/compile_commands.json

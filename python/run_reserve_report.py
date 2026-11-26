@@ -1,6 +1,6 @@
 """Phase 6 report: model uncertainty, reserve, desk limits and stress tests (standard library only, no matplotlib).
 
-    C:/msys64/ucrt64/bin/python.exe python/run_reserve_report.py [results_dir]
+    python python/run_reserve_report.py [results_dir]
 
 Reads the CSVs written by rvx_reserve_demo (default results/): reserve_models.csv (trade x variant), reserve_trades.csv, reserve_book.csv, reserve_limits.csv (structure table),
 reserve_stress.csv, reserve_delta_sensitivity.csv and kappa_implied.csv. Writes next to them:

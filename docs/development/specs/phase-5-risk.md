@@ -1,6 +1,6 @@
 # Phase 5: Rates and vol risk (DV01, gamma, bucketed vega, SABR parameter risk)
 
-Read `docs/PLAN.md` (conventions), `docs/phase-log.md` (Phases 1-4: decisions and Lows; in
+Read `docs/development/PLAN.md` (conventions), `docs/development/phase-log.md` (Phases 1-4: decisions and Lows; in
 particular the Phase 2 flat-zeta accuracy note and the Phase 4 rules for MC risk), then the APIs:
 `rvx/curve/discount_curve.hpp` (`bootstrap_par_curve`), `rvx/market/market_data.hpp`,
 `rvx/vol/sabr_cube.hpp` (`SabrCube`, `bumped_atm_vol / bumped_rho / bumped_nu`), `rvx/vol/sabr_risk.hpp`,
@@ -76,7 +76,7 @@ For each trade (and the book):
 - Cheyette check on the 10nc2 payer ATM: parallel DV01, gamma and parallel vega under LSM (CRN,
   frozen rule) next to LGM.
 Writes the four CSVs; `python/plot_risk.py` (stdlib SVG): vega heatmap per Bermudan and for the
-book, DV01 bar chart by pillar. README: Phase 5 section with the book's risk profile, where the
+book, DV01 bar chart by pillar. Write-up (now `docs/results.md`): Phase 5 section with the book's risk profile, where the
 Bermudan vega sits on the grid (co-terminal diagonal), recalibration vs held-zeta DV01, sticky
 dynamics comparison, and Cheyette vs LGM risk.
 

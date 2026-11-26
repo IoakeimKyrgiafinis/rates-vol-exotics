@@ -1,6 +1,6 @@
 """Generate market/sample_swaption_smiles.csv, a SYNTHETIC swaption smile grid (standard library only).
 
-    C:/msys64/ucrt64/bin/python.exe python/make_smile_fixture.py [out.csv]
+    python python/make_smile_fixture.py [out.csv]
 
 Grid: expiries {0.5, 1, 2, 5, 10, 20} y x tenors {1, 2, 5, 10} y x strike offsets
 {-200, -100, -50, -25, 0, 25, 50, 100, 200} bp from the at-the-money forward (the forward itself comes

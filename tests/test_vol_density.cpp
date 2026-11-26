@@ -13,7 +13,7 @@ using namespace rvx::vol;
 
 TEST(SabrDensity, LongExpiryHighVolOfVolHasNegativeDensity) {
     // beta = 0, T = 20, alpha = 1% (100 bp), rho = -0.5, nu = 0.8: the Hagan expansion's smile is so convex that the implied call
-    // prices are not convex in K. Measured (documented in the README): minimum density about -1.8 per unit rate at K - F ~ -340 bp
+    // prices are not convex in K. Measured (documented in docs/results.md): minimum density about -1.8 per unit rate at K - F ~ -340 bp
     // (the peak is ~80), and the density integrates to ~1.24 over +-5 ATM standard deviations, i.e. it is not a probability density.
     const double F = 0.03, T = 20.0;
     const SabrParams p{0.01, 0.0, -0.5, 0.8, 0.0};

@@ -16,7 +16,7 @@ Real layout (inspected on Eris_20261120_EOD_DiscountFactors_SOFR.csv, 18,362 lin
   SpotRate       continuously compounded, ACT/360 (so P = exp(-spot * days / 360)).
   ForwardRate, ValueDate, MaturityDate: only filled on business days (empty on weekends).
   No comment lines, LF line endings, no quoting.
-Parsing (Project 40 copy): Project 21 used the C++ loader reached through the `_ccr` binding; this module
+Parsing (rvx copy): the companion counterparty-credit-risk project used the C++ loader reached through the `_ccr` binding; this module
 has a stdlib port, load_eris_discount_factors() below, with the same semantics (times = ACT/365F years
 from the valuation date, t = 0 row dropped, the same validations) and a log-linear discount curve
 (ErisCurve, flat forward before the first and after the last node, like the C++ DiscountCurve), so the

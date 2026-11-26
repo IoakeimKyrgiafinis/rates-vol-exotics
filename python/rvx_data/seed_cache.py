@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Seed Project 40's gitignored raw-data cache from Project 21's cache, so no download is needed.
+"""Seed this repo's gitignored raw-data cache from another checkout's cache (for example the companion
+counterparty-credit-risk project, which downloads the same Eris / DTCC files), so no download is needed.
 
 Copies the Eris EOD discount factor files (data/eris/Eris_<yyyymmdd>_EOD_DiscountFactors_SOFR.csv) and the
 DTCC CFTC cumulative RATES files (data/dtcc/CFTC_CUMULATIVE_RATES_<yyyy_mm_dd>.csv and .zip) from the
@@ -10,9 +11,10 @@ half-written cache entry. Nothing is downloaded. The data/ folder is gitignored:
 committed (only the derived files in market/real/ are).
 
 Usage
-  python python/rvx_data/seed_cache.py                       source = ~/CounterpartyCreditRisk/data
-  python python/rvx_data/seed_cache.py --source D:/p21/data  another source data folder
-  python python/rvx_data/seed_cache.py --dry-run             list what would be copied
+  python python/rvx_data/seed_cache.py --source <other-checkout>/data             copy into this repo's data/
+  python python/rvx_data/seed_cache.py --source <other-checkout>/data --dry-run   list what would be copied
+
+--source is required (there is no default location).
 """
 from __future__ import annotations
 
@@ -25,8 +27,6 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import rvx_download as dl  # noqa: E402
-
-DEFAULT_SOURCE = Path.home() / "CounterpartyCreditRisk" / "data"
 
 # (sub folder, file name pattern); the names are fully anchored, nothing else is ever copied
 PATTERNS = (
@@ -66,7 +66,8 @@ def seed(source: Path, dest: Path, dry_run: bool = False, log=print):
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--source", type=Path, default=DEFAULT_SOURCE, help=f"source data folder (default {DEFAULT_SOURCE})")
+    ap.add_argument("--source", type=Path, required=True,
+                    help="source data folder holding eris/ and dtcc/ sub folders (required)")
     ap.add_argument("--dest", type=Path, default=dl.DATA_DIR, help="destination data folder (default: this repo's data/)")
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args(argv)

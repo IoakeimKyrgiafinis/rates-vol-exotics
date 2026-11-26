@@ -1,6 +1,6 @@
 # Phase 3: 2-factor Cheyette (quasi-Gaussian) with local-vol skew
 
-Read `docs/PLAN.md` (conventions), then the Phase 1-2 APIs: `rvx/vol/sabr_cube.hpp`,
+Read `docs/development/PLAN.md` (conventions), then the Phase 1-2 APIs: `rvx/vol/sabr_cube.hpp`,
 `rvx/trade/swaption.hpp` (FixedLeg, EuropeanSwaption, BermudanSwaption, coterminal strips),
 `rvx/mc/path_model.hpp` (`RatePaths`, the contract this phase implements),
 `rvx/mc/lgm_simulator.hpp` + `src/mc/lgm_simulator.cpp` (simulator pattern: block seeding, Sobol +
@@ -69,7 +69,7 @@ For a swaption with expiry T_e on fixed leg (T_0 = T_e, T_1..T_n):
    beta(t) = 1^T Sigma_x(t) q(t) / (q(t)^T Sigma_x(t) q(t)), Sigma_x(t) = Cov[x(t)] of the phi = 1
    model (closed form, same structure as y_bar: in fact Sigma_x = y_bar for this model; verify and
    state it). So dS ~ sigma_S(t) (1 + b_S(t) (S - S_0)) dW^A with b_S(t) = b beta(t).
-3b. **Annuity-measure centring** (added after Phase 3 DECISION NEEDED: expanding phi at x = 0 left
+3b. **Annuity-measure centring** (added after an open question in Phase 3: expanding phi at x = 0 left
    1-3 bp gaps against MC at 5y-10y expiries because E^A[x_1 + x_2] is ~ -14 bp at 10y). Let m(t)
    solve m' = y_bar 1 - kappa m - lambda(t)^2 [[1, c rho], [c rho, c^2]] G_hat(t), m(0) = 0, with
    G_hat = sum_j (tau_j P_j / A) G(t, T_j) at (0, y_bar), mu = m_1 + m_2, level l(t) = 1 + b mu(t).
@@ -112,7 +112,7 @@ expiries (knots = expiries, piecewise constant, lambda_k on (t_{k-1}, t_k]) and 
   (c) Sensitivity of b and the fit RMSE to rho and kappa2 (small grid) in `results/cheyette_param_scan.csv`.
 - `rvx_bench`: simulation, approx swaption, calibration timings vs budgets.
 - Bindings: `cheyette_calibrate(dict)` and `cheyette_swaption_vol(dict)`.
-- README: Phase 3 section with headline numbers (fit RMSE, approx-vs-MC error, b).
+- Write-up (now `docs/results.md`): Phase 3 section with headline numbers (fit RMSE, approx-vs-MC error, b).
 
 ## Acceptance tests
 1. Bond formula: P(0, T | 0, 0) = P(0, T) to 1e-15 relative; G series continuity at kappa -> 0;
@@ -135,7 +135,7 @@ expiries (knots = expiries, piecewise constant, lambda_k on (t_{k-1}, t_k]) and 
 5. Approximation vs MC (b != 0): for b in {-10, 10, 25}, expiries {1, 5, 10}, tenor 5 and 10,
    offsets {-200, -100, 0, 100, 200} bp: |approx vol - MC vol| < max(4 s.e., 1.0 bp) at |offset|
    <= 100 bp; report (and bound with a stated, justified value) the gap at 200 bp. If 1.0 bp is not
-   achievable at some cells, return DECISION NEEDED with the measured table.
+   achievable at some cells, escalate to the lead with the measured table.
 6. Skew direction: b > 0 gives implied normal vols increasing in strike, b < 0 decreasing, b = 0
    nearly flat (only the curve-induced skew; bound it).
 7. Calibration: (a) every ATM co-terminal vol repriced exactly (1e-10 relative price) by the approx

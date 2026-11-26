@@ -1,7 +1,7 @@
-"""DTCC swaption pipeline (Project 40 copy) on the synthetic fixture fixtures/dtcc_sample.csv.
+"""DTCC swaption pipeline (rvx copy) on the synthetic fixture fixtures/dtcc_sample.csv.
 
 The fixture has the real file's 110 column names, synthetic numbers and deliberately bad rows. No
-network: the curve is a flat continuously compounded 4% curve defined here. Project 21 skipped the
+network: the curve is a flat continuously compounded 4% curve defined here. The companion project skipped the
 tests that needed the compiled _ccr module; the stdlib STDLIB helpers (act365f, Bachelier price and
 implied vol) replace it, so every test runs.
 """
@@ -791,7 +791,7 @@ class FixedDaycount(unittest.TestCase):
         # same premium in the written convention
         price = bachelier_call(t["forward"], t["strike"], t["normal_vol_bp"] * 1e-4, T, t["annuity"])
         self.assertAlmostEqual(price, 0.03, delta=1e-10)
-        # act365 is the unconverted Project 21 behaviour
+        # act365 is the unconverted companion-project behaviour
         r365 = run_rows([row], fixed_daycount="act365")["priced"][0]
         self.assertEqual(r365["strike"], 0.045)
         self.assertNotAlmostEqual(r365["normal_vol_bp"], t["normal_vol_bp"], delta=0.5)

@@ -1,4 +1,4 @@
-# Project 40 (rvx) Phase 7: cleaned USD swaption trades, ALL moneyness, for the pooled SABR surface fit.
+# rvx Phase 7: cleaned USD swaption trades, ALL moneyness, for the pooled SABR surface fit.
 # Source: DTCC public price dissemination (CFTC cumulative RATES reports, pddata.dtcc.com), each trade priced
 #   on the Eris Futures USD SOFR end-of-day discount factors (files.erisfutures.com) of its execution date
 #   (single curve, annual fixed leg, payments T_e + i). Raw files are not committed; these are derived numbers.

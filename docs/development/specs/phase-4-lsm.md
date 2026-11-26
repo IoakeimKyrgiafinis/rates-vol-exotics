@@ -1,11 +1,11 @@
 # Phase 4: Longstaff-Schwartz Bermudan swaption engine
 
-Read `docs/PLAN.md` (conventions), then the APIs this phase builds on: `rvx/mc/path_model.hpp`
+Read `docs/development/PLAN.md` (conventions), then the APIs this phase builds on: `rvx/mc/path_model.hpp`
 (`RatePaths`), `rvx/mc/lgm_simulator.hpp` (`LgmPaths`, `simulate_lgm`, `LgmSimOptions`, `RngKind`),
 `rvx/mc/cheyette_simulator.hpp` (`CheyettePaths`, `simulate_cheyette`, x1/x2/y accessors),
 `rvx/model/lgm_bermudan.hpp` (grid benchmark), `rvx/model/lgm_swaption.hpp`,
 `rvx/calib/{lgm,cheyette}_calibrator.hpp`, `rvx/trade/swaption.hpp` (`BermudanSwaption`,
-`coterminal(k)`), and the Phase 2-3 entries of `docs/phase-log.md`.
+`coterminal(k)`), and the Phase 2-3 entries of `docs/development/phase-log.md`.
 
 ## Goal
 A model-agnostic Longstaff-Schwartz (LSM) engine for physically settled Bermudan swaptions on any
@@ -85,7 +85,7 @@ Given the frozen exercise rule, a `PathGenerator`, and n_outer outer paths (fres
   (c) Cheyette FixedSkew b = 0 (Gaussian 2F): LSM low;
   write `results/lsm_bermudans.csv` (trade, model, low, low s.e., upper, upper s.e., in-sample,
   max European, switch premium) and `results/lsm_exercise.csv` (per exercise date: probability,
-  ITM fraction, R^2, critical swap rate for the 1-factor rule). README: Phase 4 section with the
+  ITM fraction, R^2, critical swap rate for the 1-factor rule). Write-up (now `docs/results.md`): Phase 4 section with the
   LGM grid vs LSM table and the LGM vs Cheyette Bermudan differences (a preview of Phase 6).
 - `rvx_bench`: LSM on LGM 10nc1 with 2 x 50,000 paths < 0.5 s; on Cheyette < 3 s; AB upper bound
   budget above.

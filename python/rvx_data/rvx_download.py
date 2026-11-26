@@ -1,10 +1,10 @@
-"""Shared, polite download helpers for the Project 40 (rvx) market-data scripts (stdlib only).
+"""Shared, polite download helpers for the rvx market-data scripts (stdlib only).
 
-Copied from Project 21 (python/ccr_download.py); changes: REPO_ROOT / DATA_DIR point at this repo, the allowed
+Adapted from the download helper of the companion counterparty-credit-risk project; changes: REPO_ROOT / DATA_DIR point at this repo, the allowed
 hosts are only files.erisfutures.com and pddata.dtcc.com (the DTCC and Eris sources of Phase 7), the User-Agent
 is rvx-specific and import_ccr() is gone (the pipeline is stdlib only, no compiled binding).
 
-Rules enforced for every downloader (as in Project 21's docs/specs/phase-1b-market-data.md):
+Rules enforced for every downloader (as in the companion counterparty-credit-risk project):
   * only hosts in ALLOWED_HOSTS are ever contacted: the host of the initial URL *and* of every
     redirect target is checked before the request is made (HostNotAllowed otherwise);
   * a generic User-Agent, no cookies, no credentials;

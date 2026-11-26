@@ -38,7 +38,7 @@ namespace {
 
 constexpr double kPenaltyBp = 1e4;  // residual returned for parameter sets the model rejects (as in sabr_calibrator.cpp)
 constexpr double kBoundFlag = 1e-3; // fraction of the (log-)box width counted as "at the bound"
-constexpr double kEdgeTol = 1e-12;  // bucket window tolerance (Project 21)
+constexpr double kEdgeTol = 1e-12;  // bucket window tolerance (companion counterparty-credit-risk project)
 constexpr double kNan = std::numeric_limits<double>::quiet_NaN();
 // Multi-start grid of the pooled smile (gamma outermost, then rho0, then nu0) and the cost / parameter tolerances of its report.
 constexpr double kStartGamma[] = {0.1, 0.5, 0.9};
@@ -62,7 +62,7 @@ double pos_to(double v, double lo, double hi) { return logit(pos_frac(v, lo, hi)
 
 bool flagged(double frac) { return frac < kBoundFlag || frac > 1.0 - kBoundFlag; }
 
-// Smallest value whose cumulative weight (ascending values) is >= 50% of the total weight (Project 21's rule).
+// Smallest value whose cumulative weight (ascending values) is >= 50% of the total weight (the companion project's rule).
 double weighted_median(std::vector<std::pair<double, double>> vw) {
     std::sort(vw.begin(), vw.end());
     double total = 0.0;

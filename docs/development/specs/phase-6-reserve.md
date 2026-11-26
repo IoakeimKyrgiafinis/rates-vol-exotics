@@ -1,6 +1,6 @@
 # Phase 6: Model uncertainty, reserve sizing and desk limits
 
-Read `docs/PLAN.md` (conventions), `docs/phase-log.md` (all entries; in particular Phase 4's item-5
+Read `docs/development/PLAN.md` (conventions), `docs/development/phase-log.md` (all entries; in particular Phase 4's item-5
 verdict — calibrated 2F Cheyette prices Bermudans below LGM because it raises the inter-temporal
 correlation of co-terminal swap rates; compare models **at equal Europeans** — and Phase 4/5's MC
 rules: >= 2^17 regression paths, rule-replicated s.e., AB gap as the check), then the APIs:
@@ -94,7 +94,7 @@ reason), `results/reserve_trades.csv` (per trade reserve, half-range, raw reserv
 score), `results/reserve_limits.csv`, `results/reserve_stress.csv`,
 `results/kappa_implied.csv` (RMSE curve and band per Bermudan). `python/run_reserve_report.py`
 (stdlib) writes `results/reserve_report.md` and SVGs (divergence by variant per trade, kappa RMSE
-curves with the band, reserve by structure). README: Phase 6 section with the answer to the
+curves with the band, reserve by structure). Write-up (now `docs/results.md`): Phase 6 section with the answer to the
 project question in plain numbers (raw vs normalised divergence, kappa band, reserve per trade
 and book, limits, stress results), and the caveats.
 Runtime: the demo may take several minutes on all threads; print progress; must be deterministic.

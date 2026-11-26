@@ -1,6 +1,6 @@
 """SVG risk charts for the Phase 5 book (standard library only, no matplotlib).
 
-    C:/msys64/ucrt64/bin/python.exe python/plot_risk.py [results_dir]
+    python python/plot_risk.py [results_dir]
 
 Reads the CSVs written by rvx_risk_demo (default results/): risk_vega.csv (trade x expiry x tenor), risk_dv01.csv (trade x par pillar, with the DV01 under a held
 model calibration next to the recalibrated one) and, when present, risk_summary.csv (descriptions). Writes next to them:

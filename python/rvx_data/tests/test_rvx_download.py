@@ -23,7 +23,7 @@ class AllowedHosts(unittest.TestCase):
                     "https://evilerisfutures.com/", "http://files.erisfutures.com/x",
                     "ftp://files.erisfutures.com/x", "https://pddata.dtcc.com.evil.org/x",
                     "https://dtcc.com/x", "not a url",
-                    # hosts Project 21 allowed but Phase 7 does not need
+                    # hosts the companion project allowed but Phase 7 does not need
                     "https://erisfutures.com/", "https://fred.stlouisfed.org/graph/fredgraph.csv?id=X",
                     "https://home.treasury.gov/resource-center/data.csv"):
             with self.assertRaises(dl.HostNotAllowed, msg=url):

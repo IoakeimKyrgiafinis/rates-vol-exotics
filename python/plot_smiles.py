@@ -1,6 +1,6 @@
 """SVG smile charts, one per swaption tenor (standard library only, no matplotlib).
 
-    C:/msys64/ucrt64/bin/python.exe python/plot_smiles.py [results_dir]
+    python python/plot_smiles.py [results_dir]
 
 Reads the CSVs written by rvx_sabr_demo (default results/): sabr_smiles.csv (market vs model vol at the quoted strikes),
 sabr_smiles_dense.csv (the SABR cube's model smile on a fine strike grid) and, when present, sabr_fit.csv (for the RMSE in the

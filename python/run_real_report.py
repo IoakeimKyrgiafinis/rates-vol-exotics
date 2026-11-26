@@ -1,6 +1,6 @@
 """Phase 7 report: the Phase 6 reserve study on a real market (standard library only, no matplotlib).
 
-    C:/msys64/ucrt64/bin/python.exe python/run_real_report.py [results_dir]
+    python python/run_real_report.py [results_dir]
 
 Reads the CSVs of rvx_real_reserve_demo (default results/real/) -- reserve_*.csv and kappa_implied.csv (the Phase 6 set), real_cube.csv, real_fit_trades.csv, real_smiles.csv,
 real_fit_summary.csv, real_cell_diagnostics.csv, real_support.csv, real_robustness.csv, real_fill_sensitivity.csv, real_vs_synthetic.csv, real_curve_check.csv (+ the _5d cube) -- the filter counts in the headers of
@@ -266,7 +266,7 @@ def main(argv):
 
     # ---- 1. data -----------------------------------------------------------------------------------------------------------------------------------------------------
     md += ["## 1. Data and filter steps", "",
-           f"Trades per filter step (from the header comments of `{f20_name}` and `{f5.name}`; steps a..g4 are the Project 21 pipeline documented in `python/rvx_data/rvx_dtcc_swaptions.py`, "
+           f"Trades per filter step (from the header comments of `{f20_name}` and `{f5.name}`; steps a..g4 are the companion counterparty-credit-risk pipeline documented in `python/rvx_data/rvx_dtcc_swaptions.py`, "
            "`g3b`, `g5` and the day-count conversion are the Phase 7 additions below, `h2` replaces the ATM filter by a +-200 bp window, `i3` only tags the grid cell and `i2` is the vol band).", ""]
     rows = []
     for code, (label, _, _) in s20.items():

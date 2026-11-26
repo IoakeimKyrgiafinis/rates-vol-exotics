@@ -2,6 +2,7 @@
 
 #include "rvx/math/normal.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <numbers>
