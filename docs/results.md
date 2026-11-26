@@ -10,7 +10,7 @@ built into `build/` (see the README); numbers were measured in a Release build o
 timings vary between machines and by up to 1.5x between runs, while Monte Carlo prices and reports are
 deterministic and bit-identical for any thread count. The numerical core (Sobol, Brownian bridge, LM / Nelder-Mead,
 quadrature, discount curve and par bootstrap, Bachelier, G2++ oracle) and the Eris / DTCC download pipeline come
-from [the companion counterparty-credit-risk project](https://github.com/IoakeimKyrgiafinis/CounterpartyCreditRisk).
+from [the companion counterparty-credit-risk project](https://github.com/IoakeimKyrgiafinis/counterparty-credit-risk-xva).
 
 ## Contents
 

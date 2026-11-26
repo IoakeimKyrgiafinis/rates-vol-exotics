@@ -167,7 +167,7 @@ Each demo writes CSVs into `results/` (overwriting the committed ones); the Pyth
 ## Credits
 
 The numerical core (Sobol, Brownian bridge, Levenberg-Marquardt / Nelder-Mead, quadrature, discount curve and par bootstrap, Bachelier, G2++ test oracle) and the Eris / DTCC
-download pipeline come from the companion counterparty-credit-risk project, [CounterpartyCreditRisk](https://github.com/IoakeimKyrgiafinis/CounterpartyCreditRisk).
+download pipeline come from the companion counterparty-credit-risk project, [counterparty-credit-risk-xva](https://github.com/IoakeimKyrgiafinis/counterparty-credit-risk-xva).
 The raw Eris Futures and DTCC files are public but not redistributed here.
 
 ## License
